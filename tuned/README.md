@@ -48,14 +48,14 @@ CUDA_TAG=cu134 bash tuned/wheel_publish.sh gb10         # publishes exactly what
 |---|---|
 | `env.sh` | device, toolkit and tree setup, including `GPU_TUNED_VENV_DIR`; sourced by every script |
 | `repo.env` | raft-only settings |
-| `common.sh`, `sync-common.sh`, `common-data/` | vendored from tuned-common; refresh with `bash tuned/sync-common.sh sync` |
+| `common.sh`, `common-data/`, `vendor.json` | vendored from tuned-common; refresh with `python3 tools/vendor.py --repo <this repo> sync`, run from a tuned-common checkout |
 | `build.sh`, `full_test.sh`, `package.sh`, `smoke_test.sh`, `release.sh`, `publish.sh` | the native stages above |
 | `wheel.sh`, `raft_wheel_librmm_shared.sh`, `raft_wheel_common.sh`, `wheel_validate.sh`, `wheel_package.sh`, `wheel_smoke_test.sh`, `wheel_release.sh`, `wheel_publish.sh`, `cupy_build.sh` | the wheel flow |
 | `requirements-build-cuda13x.txt` | build-venv requirements for the wheels (includes `cmake>=4.0` and `ninja`, because the host's CMake is older) |
 | `regression_test.sh`, `raft_full_test_monitored.sh`, `raft_monitor.sh`, `raft_sync.sh`, `raft_test_common.sh` | test helpers and monitors |
 | `gb10/`, `rtx40/`, `rtx50/` | per-variant wrapper scripts that call the shared implementations |
 | `docs/RELEASE_PINS.md` | every published release, the repo commit and the exact `rapids-cmake` commit it was configured against |
-| `compliance.conf` | attestations for the checks `tools/tuned_compliance.sh` cannot make mechanically |
+| `compliance.conf` | attestations for the checks `tools/tuned_compliance.py` cannot make mechanically |
 
 ## Build venv and gates (wheels)
 
