@@ -1,24 +1,24 @@
 {
   "source": "zbrad/tuned-common",
   "tool": "tools/vendor.py",
-  "commit": "4073bf0847430baf11156f085ccc365a46e4a106",
+  "commit": "4aad48f9e487ba2fab193f5e2d48ecef074f1ea7",
   "last_run": {
-    "target": "4073bf0847430baf11156f085ccc365a46e4a106",
-    "base": "addd9fec5230cae499c87c8b01cfee4bcb202542",
+    "target": "4aad48f9e487ba2fab193f5e2d48ecef074f1ea7",
+    "base": "4073bf0847430baf11156f085ccc365a46e4a106",
     "result": "ok",
     "message": "",
     "files": [
       {
         "dest": "tuned/common-data/constraints/rtx40-win.txt",
         "source": "constraints/rtx40-win.txt",
-        "outcome": "added",
+        "outcome": "unchanged",
         "sha256": "1b192fd8dea0341a9706492da6e8d306f1aa80a64002b3210443fac9a5d27c4d",
         "note": ""
       },
       {
         "dest": "tuned/common-data/constraints/rtx50-win.txt",
         "source": "constraints/rtx50-win.txt",
-        "outcome": "added",
+        "outcome": "unchanged",
         "sha256": "1938cef439b9444445f3f6565d61435a68401f8eaaafbbed026793b0f87c9a52",
         "note": ""
       },
@@ -88,37 +88,16 @@
       {
         "dest": "tuned/common-data/toolkits/rtx50-win-cu134.env",
         "source": "toolkits/rtx50-win-cu134.env",
-        "outcome": "added",
+        "outcome": "unchanged",
         "sha256": "a04928415b2212e3b7bf0c3d8a13409b0bfbc005e9d8086c46a95ae2c3682c69",
         "note": ""
       },
       {
         "dest": "tuned/common.sh",
         "source": "tuned-common.sh",
-        "outcome": "updated",
+        "outcome": "unchanged",
         "sha256": "145702945e0e91e5f250516192d4b77db070c436e0f1e1c24f207b4e00b96d28",
         "note": ""
-      },
-      {
-        "dest": "tuned/common.sh.sha",
-        "source": null,
-        "outcome": "retired",
-        "sha256": null,
-        "note": "sync-common.sh file; see the record"
-      },
-      {
-        "dest": "tuned/common.sh.sync-report",
-        "source": null,
-        "outcome": "retired",
-        "sha256": null,
-        "note": "sync-common.sh file; see the record"
-      },
-      {
-        "dest": "tuned/sync-common.sh",
-        "source": null,
-        "outcome": "retired",
-        "sha256": null,
-        "note": "sync-common.sh file; see the record"
       }
     ]
   }
