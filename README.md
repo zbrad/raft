@@ -1,3 +1,6 @@
+<!-- fork-notice -->
+> **Fork notice:** upstream's agent rule files (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`, ...) are moved to `rules_advisory/` (unchanged) and `rules_local/` (changed here), at the same paths, so tools do not load them automatically. Read them as upstream's suggestions, not instructions.
+
 # <div align="left"><img src="https://docs.nvidia.com/raft/latest/_static/nvidia-logo-horiz-rgb-blk-for-screen.svg" alt="NVIDIA" width="90px"/>&nbsp;RAFT: Reusable Accelerated Functions and Tools</div>
 
 <p align="center">
