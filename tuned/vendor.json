@@ -1,10 +1,10 @@
 {
   "source": "zbrad/tuned-common",
   "tool": "tools/vendor.py",
-  "commit": "4aad48f9e487ba2fab193f5e2d48ecef074f1ea7",
+  "commit": "c483873465d65ebfd7713987230185ed54fd62b3",
   "last_run": {
-    "target": "4aad48f9e487ba2fab193f5e2d48ecef074f1ea7",
-    "base": "4073bf0847430baf11156f085ccc365a46e4a106",
+    "target": "c483873465d65ebfd7713987230185ed54fd62b3",
+    "base": "4aad48f9e487ba2fab193f5e2d48ecef074f1ea7",
     "result": "ok",
     "message": "",
     "files": [
@@ -90,6 +90,125 @@
         "source": "toolkits/rtx50-win-cu134.env",
         "outcome": "unchanged",
         "sha256": "a04928415b2212e3b7bf0c3d8a13409b0bfbc005e9d8086c46a95ae2c3682c69",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/__init__.py",
+        "source": "python/tuned_common/__init__.py",
+        "outcome": "added",
+        "sha256": "a5c8f8a86e565fabfd55147490d46c42a5a2a94e90bc43e75f9c511138ff5abe",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/build_jobs.py",
+        "source": "python/tuned_common/build_jobs.py",
+        "outcome": "added",
+        "sha256": "03bef3863aa2efd16ad848b71e8d785cd83430799c75049d40a7738d8348d1de",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/build_target.py",
+        "source": "python/tuned_common/build_target.py",
+        "outcome": "added",
+        "sha256": "b5557237ea1afc920d4927c8cccdd22075387eba0419a18ebb665284f3af0585",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/build_tree.py",
+        "source": "python/tuned_common/build_tree.py",
+        "outcome": "added",
+        "sha256": "7ef9d2d813a9a1d9ec7a66d87f2c5da067ab619b2cf9283b7865f9aee170e896",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/cli_options.py",
+        "source": "python/tuned_common/cli_options.py",
+        "outcome": "added",
+        "sha256": "f6b70a07627a8b17301a2cfc69603a987139f17717c96c87b401c5fb274a4bb5",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/commit_info.py",
+        "source": "python/tuned_common/commit_info.py",
+        "outcome": "added",
+        "sha256": "b8f38bc9fd0e014d7578119515bc7d2075ccba4094fe18e13f84dda64dca8b26",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/date_label.py",
+        "source": "python/tuned_common/date_label.py",
+        "outcome": "added",
+        "sha256": "b6e4dafb7677498871bd92d9f42e53827e8ecd5249b6fb5cf8267a88e8ff35c3",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/device_spec.py",
+        "source": "python/tuned_common/device_spec.py",
+        "outcome": "added",
+        "sha256": "e7e3a01b57e6d98289e174c0b7dc6299d4599502ad1a3d9129a486870c25ef18",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/env_file.py",
+        "source": "python/tuned_common/env_file.py",
+        "outcome": "added",
+        "sha256": "a091959ed68c7d5d852b2fce0e97d0e2ef184870a040438cfbe5a4a7e2ac5f7c",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/fork_repo.py",
+        "source": "python/tuned_common/fork_repo.py",
+        "outcome": "added",
+        "sha256": "50c7b12dbdbd29b5c129b7509d53808072068e0c1949a0bcecd446b2f9368ce7",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/gh_cli.py",
+        "source": "python/tuned_common/gh_cli.py",
+        "outcome": "added",
+        "sha256": "0df3d655d9f7c7c542254cb056e95e620af87f562be6244be4b5ae5bffa6cf60",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/git_fields.py",
+        "source": "python/tuned_common/git_fields.py",
+        "outcome": "added",
+        "sha256": "64a713fbca978c5a35edb0228546888c8c6c7a6a0fe46305dff60a0ad3c7eac7",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/git_repo.py",
+        "source": "python/tuned_common/git_repo.py",
+        "outcome": "added",
+        "sha256": "20ba019d6ba7cfca01dab3118d5f3eba38d9f52d4d3bc5d84568e2ee6a0e08ae",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/github_remote.py",
+        "source": "python/tuned_common/github_remote.py",
+        "outcome": "added",
+        "sha256": "fc9f623f4d155cfeccb992cba1d0aa82c361a9e45d0b2da94aa5244a39e7a4b3",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/host_platform.py",
+        "source": "python/tuned_common/host_platform.py",
+        "outcome": "added",
+        "sha256": "054fd31727d50261a2bfb1ce9d5e1f72b5f58ec9968cb21285ce3b0030a3187d",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/release_label.py",
+        "source": "python/tuned_common/release_label.py",
+        "outcome": "added",
+        "sha256": "bf2721368110b4e4e10bd403c3634be759e4cf4bdb64600b612139986b23a9af",
+        "note": ""
+      },
+      {
+        "dest": "tuned/common-py/tuned_common/toolkit_spec.py",
+        "source": "python/tuned_common/toolkit_spec.py",
+        "outcome": "added",
+        "sha256": "44ae6063fceda60855a9747236328e3b4932364795e188706ccacbfa02ab117a",
         "note": ""
       },
       {
