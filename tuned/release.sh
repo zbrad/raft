@@ -11,7 +11,7 @@
 # label, clean tree, pushed HEAD, test log, tarball, smoke log, package-info, packaged commit, notes not DRAFT.
 #
 # The release is named by the date label package.sh allocated (the native tag
-# v0.<YYYYMMDD>.<seq>-<variant>-<cuda>), read from package-info.txt: never recomputed here, because
+# v<upstream>-<YYYYMMDD>.<seq>-<variant>-<cuda>; v0.<YYYYMMDD>.<seq>-... before 2026-12-12), read from package-info.txt: never recomputed here, because
 # the notes commit moves HEAD and its date. The upstream version only appears in the title.
 export PATH="${CONDA_PREFIX:+$CONDA_PREFIX/bin:}$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 

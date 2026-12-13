@@ -29,16 +29,23 @@ VERSION="$(tr -d '\r' < "${PROJECT_ROOT}/VERSION")"
 # convention (older tags, RELEASE_NOTES_26.8_*.md), kept deliberately even
 # though cuvs's own PKG_NAME/tag uses its full VERSION unshortened.
 SHORT_VER="$(gpu_tuned_short_ver "${VERSION}")" || exit 1
-# Release identity: the UTC date label (docs/ARCHITECTURE.md E2-E4), not the upstream version or a
-# sha. The label is HEAD's UTC commit date plus the lowest unused sequence for that date among the
+# Release identity: the upstream release this build follows plus the UTC date label (docs/ARCHITECTURE.md
+# E2-E4): v<upstream>-<YYYYMMDD>.<seq>-<variant>-<cuda>, never a sha. The label is HEAD's UTC commit date plus the lowest unused sequence for that date among the
 # repo's tags (gpu_tuned_allocate_date_label; GPU_TUNED_LABEL_SEQ=<n> chooses it offline). It is
 # allocated once, here, and recorded in package-info.txt: release.sh reads it from there and never
 # recomputes it. The upstream version (VERSION, SHORT_VER) is information for the title and notes.
-# Releases published before 2026-10-15 are v<short_ver>-<variant>-<cuda_tag>-g<sha> and are not
-# renamed; consumers accept both shapes and prefer a date-label tag.
+# Releases published before 2026-10-15 are v<short_ver>-<variant>-<cuda_tag>-g<sha>, and 2026-10-15
+# to 2026-10-28 v0.<date>.<seq>-<variant>-<cuda_tag>; none is renamed, and consumers accept every
+# shape and prefer a date-label tag.
 rm -f "${DIST_DIR}/package-info.txt"
 LABEL="$(gpu_tuned_allocate_date_label "${PROJECT_ROOT}")" || exit 1
-RELEASE_TAG="$(gpu_tuned_native_tag "${GPU_TUNED_VARIANT}" "${CUDA_TAG}" "${LABEL}")" || exit 1
+# The upstream release this build follows, named in the tag (user decision 2026-12-12; the rule is in
+# tuned/upstream_release.py). A readable name only: the exact commits are in the build-info stamp (fork.commit,
+# upstream.base). GPU_TUNED_UPSTREAM_VERSION=<X.Y.Z> sets it offline.
+UPSTREAM_VERSION="${GPU_TUNED_UPSTREAM_VERSION:-}"
+[[ -n "${UPSTREAM_VERSION}" ]] \
+    || UPSTREAM_VERSION="$(python3 -I "${PROJECT_ROOT}/tuned/upstream_release.py" "${PROJECT_ROOT}" "${GPU_TUNED_UPSTREAM_REF}")" || exit 1
+RELEASE_TAG="$(gpu_tuned_native_tag "${GPU_TUNED_VARIANT}" "${CUDA_TAG}" "${LABEL}" "${UPSTREAM_VERSION}")" || exit 1
 SHORT_SHA="$(git -C "${PROJECT_ROOT}" rev-parse --short HEAD)"
 PKG_NAME="raft-${RELEASE_TAG#v}"
 PKG_DIR="/tmp/${PKG_NAME}"
