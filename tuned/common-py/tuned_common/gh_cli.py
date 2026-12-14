@@ -64,6 +64,20 @@ class GhCli:
         result = self._run([*args, *CliOptions.to_args(options)], None)
         return result.returncode, (result.stdout + result.stderr).strip()
 
+    def attached(self, *args: str) -> int:
+        """Run gh <args> on this process's stdin, stdout and stderr; its exit code.
+
+        For a call whose progress and errors the user must see as gh prints them
+        (gh release create). The argv is passed as given, with no option spelling, so
+        it is the one a bash caller built. 127 when gh cannot be started, as a shell
+        gives for a missing command.
+        """
+        try:
+            return self._run_attached(list(args))
+        except OSError as error:
+            logger.error("gh could not be started: %s", error)
+            return 127
+
     def authenticated(self) -> bool:
         """Whether gh is installed and logged in (gh auth status exits 0)."""
         try:
@@ -88,6 +102,10 @@ class GhCli:
             )
             return None
         return result.stdout.strip()
+
+    def _run_attached(self, argv: list[str]) -> int:
+        """Start gh on the inherited streams; tests override it."""
+        return run(["gh", *argv], check=False).returncode
 
     def _run(self, argv: list[str], stdin: Optional[str]) -> CompletedProcess[str]:
         """The one place gh is started; tests override it."""

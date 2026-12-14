@@ -1,7 +1,9 @@
 """Strict reader for the shared KEY="value" data files (devices/*.conf, toolkits/*.env).
 
-The bash library sources these files. Python must not run them through a shell, so this
-reads the one form they use and refuses anything else, rather than half-understanding shell.
+Python must not run these files through a shell, so this reads the one form they use and
+refuses anything else, rather than half-understanding shell. Since 2026-12-11 the bash
+library reads the toolkit files through it too (gpu_tuned_load_toolkit); consumers'
+env.sh still source their devices/<variant>.conf.
 """
 
 import logging

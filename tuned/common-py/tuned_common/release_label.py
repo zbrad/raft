@@ -3,7 +3,7 @@
 Port of tuned-common.sh: gpu_tuned_date_label, gpu_tuned_next_seq, gpu_tuned_native_tag,
 gpu_tuned_taken_date_labels (as taken_labels) and gpu_tuned_allocate_date_label. The
 values are typed: a label is a DateLabel, a variant and toolkit a BuildTarget;
-gpu_tuned_head_date and the tag listing are GitRepo's.
+HEAD's UTC date and the tag listing are GitRepo's.
 The bash comments there are the specification; tests/test_py_parity.py compares the two.
 """
 
@@ -23,15 +23,11 @@ _VARIANT = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 _INT = r"(?:0|[1-9][0-9]*)"
 _SEQ_RE = re.compile(rf"^{_INT}$")
 _VERSION_RE = re.compile(rf"^{_INT}(?:\.{_INT}){{0,3}}$")
-# The four forms gpu_tuned_date_label reads, in the order it tries them.
+# The three forms gpu_tuned_date_label reads, in the order it tries them.
 _WHEEL_RE = re.compile(rf"\.cu[0-9]+\.([1-9][0-9]{{7}})(?:\.({_INT}))?$")
 _TAG_V0_RE = re.compile(rf"^v0\.([1-9][0-9]{{7}})\.({_INT})-{_VARIANT}-cu[0-9]+$")
 _TAG_VERSION_RE = re.compile(
     rf"^v{_INT}(?:\.{_INT}){{0,3}}-([1-9][0-9]{{7}})\.({_INT})-{_VARIANT}-cu[0-9]+$"
-)
-_TAG_SEMVER_RE = re.compile(
-    rf"^v{_INT}\.{_INT}\.{_INT}(?:-dev\.{_INT})?\+([1-9][0-9]{{7}})\.({_INT})\."
-    rf"{_VARIANT}\.cu[0-9]+$"
 )
 
 
@@ -46,7 +42,7 @@ class ReleaseLabel:
         """
         match = _WHEEL_RE.search(version)
         if match is None:
-            for pattern in (_TAG_V0_RE, _TAG_VERSION_RE, _TAG_SEMVER_RE):
+            for pattern in (_TAG_V0_RE, _TAG_VERSION_RE):
                 match = pattern.match(version)
                 if match is not None:
                     break
@@ -84,7 +80,7 @@ class ReleaseLabel:
         if _VERSION_RE.match(version) is None or version == "0":
             raise ValueError(
                 f"upstream version {version!r} must be 1-4 dot-separated canonical "
-                f"integers, and not 0 alone"
+                f"integers (e.g. 1.0.0), and not 0 alone"
             )
         return f"v{version}-{suffix}"
 

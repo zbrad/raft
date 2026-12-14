@@ -13,4 +13,10 @@ GitHubRemote is the github.com owner/name a remote URL names; GhCli runs every g
 and CliOptions spells keyword arguments as long options for both runners.
 ForkRepo joins them for a fork checkout: upstream's default branch, GitHub's parent
 check by repository ID, and the dotfiles quarantine tool.
+
+Since 2026-12-11 tuned-common.sh itself delegates to this package, one function group
+at a time: ShellCommands answers a ported gpu_tuned_* function as bash did, so Linux
+runs the same code as Windows for those. So far: the date-label, next-seq, native-tag
+and label-allocation functions; the toolkit file reading in gpu_tuned_load_toolkit; the
+default job count (nproc counted as GNU nproc does) and the two host checks.
 """
