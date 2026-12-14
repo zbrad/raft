@@ -206,37 +206,12 @@ gpu_tuned_verify_toolkit() {
 # different toolkit is listed as a warning (they are shadowed while $CUDA_HOME/bin is first, but a script that resets PATH
 # would pick one up); GPU_TUNED_STRICT_TOOLKIT_PATH=1 makes that a failure too. With such a warning it also prints where the
 # /usr/local/cuda (update-alternatives) link points when that is a different toolkit, as information only.
+# Python since 2026-12-14: tuned_common.shell_commands (check-toolkit-path, on ToolkitSpec.path_gate); the text above is
+# its specification. The nvcc this shell resolves (`command -v`, so its hash table counts) and the values go in as
+# arguments.
 gpu_tuned_check_toolkit_path() {
-    local home first dir real extra=() rc=0 alt
-    home="$(readlink -f "${CUDA_HOME:-/nonexistent}")" || return 1
-    first="$(command -v nvcc 2>/dev/null || true)"
-    if [[ -z "${first}" ]]; then
-        echo "ERROR: gpu_tuned_check_toolkit_path: no nvcc on PATH; expected ${CUDA_HOME}/bin first." >&2
-        return 1
-    fi
-    real="$(readlink -f "${first}")"
-    if [[ "${real}" != "${home}"/* ]]; then
-        echo "ERROR: gpu_tuned_check_toolkit_path: the first nvcc on PATH is ${first} (${real}), not under CUDA_HOME ${CUDA_HOME}." >&2
-        return 1
-    fi
-    local IFS=:
-    for dir in ${PATH}; do
-        [[ -n "${dir}" && -x "${dir}/nvcc" ]] || continue
-        real="$(readlink -f "${dir}/nvcc")"
-        [[ "${real}" == "${home}"/* ]] || extra+=("${dir} -> ${real}")
-    done
-    unset IFS
-    if [[ ${#extra[@]} -gt 0 ]]; then
-        printf 'WARNING: gpu_tuned_check_toolkit_path: PATH also holds an nvcc from another toolkit (shadowed by %s/bin): %s\n' \
-            "${CUDA_HOME}" "${extra[*]}" >&2
-        [[ "${GPU_TUNED_STRICT_TOOLKIT_PATH:-}" == 1 ]] && rc=1
-    fi
-    if [[ ${#extra[@]} -gt 0 ]]; then
-        alt="$(readlink -f /usr/local/cuda 2>/dev/null || true)"
-        [[ -z "${alt}" || "${alt}" == "${home}" ]] \
-            || echo "note: /usr/local/cuda (update-alternatives) points at ${alt}; this build uses ${CUDA_HOME}." >&2
-    fi
-    return "${rc}"
+    _gpu_tuned_py check-toolkit-path "${CUDA_HOME:-}" "$(command -v nvcc 2>/dev/null || true)" "${PATH}" \
+        "${GPU_TUNED_STRICT_TOOLKIT_PATH:-}"
 }
 
 # gpu_tuned_assert_versioned_runpath <so>... -- fail if a library's RUNPATH/RPATH points through the unversioned
@@ -799,18 +774,19 @@ gpu_tuned_smoke_wheel() {
         gpu_tuned_check_wheel_label "${wheel}" || return 1
     fi
 
-    local pytag interp_tag
+    local py pytag interp_tag
+    py="$(_gpu_tuned_py_bin "${fn}")" || return 1
     pytag="$(printf '%s' "${base}" | sed -E 's/^[^-]+-[^-]+-([^-]+)-.*/\1/')"
-    interp_tag="$(python3 -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')" || return 1
+    interp_tag="$("${py}" -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')" || return 1
     if [[ "${pytag}" == cp* && "${pytag}" != "${interp_tag}" ]]; then
-        echo "ERROR: ${fn}: ${base} is built for ${pytag} but python3 is ${interp_tag}; the smoke test would load nothing." >&2
+        echo "ERROR: ${fn}: ${base} is built for ${pytag} but ${py} is ${interp_tag}; the smoke test would load nothing." >&2
         return 1
     fi
 
     local venv work rc=0
     work="$(mktemp -d)"
     venv="${work}/venv"
-    python3 -m venv "${venv}" || { rm -rf "${work}"; return 1; }
+    "${py}" -m venv "${venv}" || { rm -rf "${work}"; return 1; }
     local pip_args=(install --quiet)
     if [[ -n "${GPU_TUNED_SMOKE_FIND_LINKS:-}" ]]; then
         pip_args+=(--no-index --find-links "${GPU_TUNED_SMOKE_FIND_LINKS}" --find-links "$(dirname "${wheel}")")
@@ -913,60 +889,10 @@ gpu_tuned_smoke_wheel() {
 # Prints one verdict line, "clean", "clean (byte-identical copies of: a, b)" or the problems, and returns 0 only
 # for a clean verdict (2 for a usage error). If the probe itself fails, its last lines are printed instead.
 # GPU_TUNED_MAPS_FILE=<file> reads that file instead of the process's /proc/self/maps (for the tests).
+# Python since 2026-12-14: tuned_common.shell_commands (check-mapped-libs, on MappedLibs; the probe the target python
+# runs is python/tuned_common/mapped_libs_probe.py, moved there unchanged). The text above is its specification.
 gpu_tuned_check_mapped_libs() {
-    local py="${1:-}" mode="${2:-}" prefixes="${3:-}" setup="${4:-}" fn="gpu_tuned_check_mapped_libs" work out verdict prc=0
-    if [[ -z "${py}" || -z "${setup}" ]]; then
-        echo "ERROR: ${fn}: usage: ${fn} <python> <strict|allow-identical> <venv-only-prefixes> <setup-code>" >&2
-        return 2
-    fi
-    case "${mode}" in
-        strict|allow-identical) ;;
-        *) echo "ERROR: ${fn}: the mode must be strict or allow-identical, not '${mode}'." >&2; return 2 ;;
-    esac
-    work="$(mktemp -d)"
-    out="$(cd "${work}" && env -u PYTHONPATH "${py}" -I -W ignore -c '
-import collections, hashlib, os, sys
-mode, setup = sys.argv[1], sys.argv[3]
-prefixes = tuple(p for p in sys.argv[2].split(",") if p)
-exec(setup, {})
-by = collections.defaultdict(set)
-for line in open(os.environ.get("GPU_TUNED_MAPS_FILE") or "/proc/self/maps"):
-    fields = line.split()
-    p = fields[-1] if fields else ""
-    if ".so" in p and p.startswith("/"):
-        by[os.path.basename(p).split(".so")[0]].add(os.path.realpath(p))
-def digest(path):
-    # An unreadable file cannot be shown identical to anything: its own path stands in, so it never matches.
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        return "unreadable:" + path
-def wsl_pair(v):
-    dx = by.get("libdxcore", set())
-    return (len(v) == 2 and sum(x.startswith("/usr/lib/wsl/lib/") for x in v) == 1
-            and sum(x.startswith("/usr/lib/wsl/drivers/") for x in v) == 1
-            and len(dx) == 1 and next(iter(dx)).startswith("/usr/lib/wsl/lib/"))
-def tolerated(k, v):
-    if wsl_pair(v):
-        return True
-    return mode == "allow-identical" and (".cpython-" in k or len({digest(x) for x in v}) == 1)
-bad = [f"{k}: {sorted(v)}" for k, v in sorted(by.items()) if len(v) > 1 and not tolerated(k, v)]
-if prefixes:
-    bad += [f"{k} from {sorted(v)}" for k, v in sorted(by.items())
-            if k.startswith(prefixes) and not all(x.startswith(sys.prefix) for x in v)]
-same = sorted(k for k, v in by.items() if mode == "allow-identical" and len(v) > 1 and ".cpython-" not in k
-              and not wsl_pair(v) and len({digest(x) for x in v}) == 1)
-print("; ".join(bad) if bad else "clean" + (" (byte-identical copies of: " + ", ".join(same) + ")" if same else ""))
-' "${mode}" "${prefixes}" "${setup}" 2>&1)" || prc=$?
-    rmdir "${work}" 2>/dev/null || true
-    verdict="$(printf '%s\n' "${out}" | tail -1)"
-    if [[ "${prc}" -eq 0 && "${verdict}" == clean* ]]; then
-        echo "${verdict}"
-        return 0
-    fi
-    printf '%s\n' "${out}" | tail -5
-    return 1
+    _gpu_tuned_py check-mapped-libs "${1:-}" "${2:-}" "${3:-}" "${4:-}"
 }
 
 # gpu_tuned_require_pushed [repo-dir] -- fail unless HEAD is contained in a branch on origin (fetched first). A GitHub
@@ -1200,19 +1126,27 @@ _gpu_tuned_py_script() {
 # for now). Older Pythons get no fallback.
 _GPU_TUNED_PY_MIN="3.14.10"
 
+# _gpu_tuned_py_ok <python> -- true when <python> runs and is at least _GPU_TUNED_PY_MIN. It must print the token
+# "tuned-py-ok", not just exit 0: a stub python3 that exits 0 without running anything (a fake in a test venv, a broken
+# shim) would otherwise be taken as the bridge, and every delegated gate would pass silently through it.
+_gpu_tuned_py_ok() {
+    [[ "$("${1}" -I -c 'import sys; print("tuned-py-ok" if sys.version_info[:3] >= tuple(map(int, sys.argv[1].split("."))) else "old")' \
+        "${_GPU_TUNED_PY_MIN}" 2>/dev/null)" == "tuned-py-ok" ]]
+}
+
 # _gpu_tuned_py_bin <caller> -- prints the first of python3, python3.15, python3.14 on PATH that is at least
 # _GPU_TUNED_PY_MIN, or fails loudly naming each one it found. Ubuntu 24.04's /usr/bin/python3 is 3.12, so python3
-# alone is not enough. _gpu_tuned_py keeps the answer in _GPU_TUNED_PY_BIN for the rest of the shell.
+# alone is not enough. _gpu_tuned_py keeps the answer in _GPU_TUNED_PY_BIN for the rest of the shell; the functions
+# that make a venv (smoke, audit, build venv) ask it again each time, so a removed venv is never reused.
 _gpu_tuned_py_bin() {
-    local cand path found=""
+    local cand path ver found=""
     for cand in python3 python3.15 python3.14; do
         path="$(command -v "${cand}")" || continue
-        if "${path}" -I -c 'import sys; sys.exit(sys.version_info[:3] < tuple(map(int, sys.argv[1].split("."))))' \
-            "${_GPU_TUNED_PY_MIN}" 2>/dev/null; then
+        if _gpu_tuned_py_ok "${path}"; then
             printf '%s\n' "${path}"; return 0
         fi
-        found+=" ${path} $("${path}" -I -c 'import platform; print(platform.python_version())' 2>/dev/null \
-            || echo "(does not run)")"
+        ver="$("${path}" -I -c 'import platform; print(platform.python_version())' 2>/dev/null)" || ver=""
+        found+=" ${path} ${ver:-(does not run)}"
     done
     echo "ERROR: ${1}: Python ${_GPU_TUNED_PY_MIN} or newer is required as python3, python3.15 or python3.14 on PATH;" \
         "found:${found:- none}." >&2
@@ -1678,31 +1612,10 @@ gpu_tuned_verify_no_pip_cmake_deps() {
 # a package leaves a dependency out: its CMake files ask for it and nothing in the package answers.
 # Needs cmake; the CUDA toolkit must be findable (find_dependency(CUDAToolkit)). rc 1 and the CMake
 # output on failure.
+# Python since 2026-12-14: tuned_common.shell_commands (verify-consumer-configure, on CMakeCache.consumer_configure);
+# the text above is its specification.
 gpu_tuned_verify_consumer_configure() {
-    local pkg="${1:-}" tmp rc=0 var val
-    shift || true
-    [ -d "${pkg}" ] && [ "$#" -gt 0 ] || { echo "ERROR: gpu_tuned_verify_consumer_configure: need <package-dir> and at least one package name." >&2; return 1; }
-    pkg="$(cd "${pkg}" && pwd -P)"
-    tmp="$(mktemp -d)" || return 1
-    {
-        printf 'cmake_minimum_required(VERSION 3.26)\nproject(tuned_consumer CXX)\n'
-        for var in "$@"; do printf 'find_package(%s REQUIRED CONFIG)\n' "${var}"; done
-    } > "${tmp}/CMakeLists.txt"
-    if ! cmake -S "${tmp}" -B "${tmp}/b" "-DCMAKE_PREFIX_PATH=${pkg}" "-DCMAKE_IGNORE_PREFIX_PATH=$(gpu_tuned_cmake_ignore_pip_prefixes)" > "${tmp}/log" 2>&1; then
-        echo "ERROR: a consumer cannot configure against ${pkg} (find_package $*):" >&2
-        sed 's/^/  /' "${tmp}/log" >&2
-        rm -rf "${tmp}"; return 1
-    fi
-    for var in nvtx3_DIR rmm_DIR rapids_logger_DIR; do
-        val="$(grep -E "^${var}:[A-Z]+=" "${tmp}/b/CMakeCache.txt" | head -1)"; val="${val#*=}"
-        if [ -z "${val}" ] || [[ "${val}" == *-NOTFOUND ]]; then
-            [ "${var}" = nvtx3_DIR ] && { echo "ERROR: the consumer never resolved nvtx3 from ${pkg}; the package does not ship it." >&2; rc=1; }
-            continue
-        fi
-        case "${val}" in "${pkg}"/*) ;; *) echo "ERROR: the consumer resolved ${var} outside the package: ${val}" >&2; rc=1 ;; esac
-    done
-    rm -rf "${tmp}"
-    return "${rc}"
+    _gpu_tuned_py verify-consumer-configure "${HOME:-}" "${VIRTUAL_ENV:-}" "$@"
 }
 
 # gpu_tuned_rename_package <stage-dir> <ours-manifest> <system-manifest|-> <keep-regex> <assume-present-regex> [<ref-dir>...]
@@ -1957,8 +1870,10 @@ gpu_tuned_audit_venv() {
             # Python since 2026-12-12: tuned_common.shell_commands (audit-freeze-reqs, on PipAuditReport); the heredoc it replaced is in git history.
             _gpu_tuned_py audit-freeze-reqs "${work}/freeze.txt" > "${work}/reqs.txt" || rc=1
         fi
+        local py
+        [[ ${rc} -ne 0 ]] || py="$(_gpu_tuned_py_bin gpu_tuned_audit_venv)" || rc=1
         if [[ ${rc} -eq 0 ]]; then
-            python3 -m venv "${work}/venv" \
+            "${py}" -m venv "${work}/venv" \
                 && "${work}/venv/bin/python" -m pip install --quiet --disable-pip-version-check "pip-audit==${GPU_TUNED_PIP_AUDIT_VERSION}" \
                 || { echo "ERROR: could not set up the audit venv (network?)." >&2; rc=1; }
         fi
@@ -2014,21 +1929,17 @@ gpu_tuned_install_setuptools() {
 # (python3, pip, and cmake, ninja, swig when installed in it) must be the one the shell resolves, i.e. the venv's bin comes
 # first. A host or another project's venv ahead of it (an inherited PATH, a stale hash) would build with the wrong cmake or
 # python while the log looks right. Names each offender and fails (rc 1); with no venv active it does nothing (H11).
+# Python since 2026-12-14: tuned_common.shell_commands (check-venv-resolution, on VenvCheck.resolution); the text above
+# is its specification. What the shell resolves stays here: `hash -r` (it clears this shell's table) and each tool's
+# `command -v`, passed in as <tool>=<path>; with no venv active nothing runs, as before.
 gpu_tuned_check_venv_resolution() {
-    local venv="${VIRTUAL_ENV:-}" tool want got bad=0
-    [[ -n "${venv}" ]] || return 0
+    local tool resolved=()
+    [[ -n "${VIRTUAL_ENV:-}" ]] || return 0
     hash -r 2>/dev/null || true
     for tool in python3 pip cmake ninja swig; do
-        want="${venv}/bin/${tool}"
-        [[ -e "${want}" ]] || continue
-        got="$(command -v "${tool}" || true)"
-        if [[ "${got}" != "${want}" ]]; then
-            echo "ERROR: ${tool} resolves to ${got:-nothing}, not the build venv's ${want}." >&2
-            bad=1
-        fi
+        resolved+=("${tool}=$(command -v "${tool}" || true)")
     done
-    [[ "${bad}" -eq 0 ]] || { echo "  The build venv's bin must come first on PATH (is another venv or a host tool ahead of it?)." >&2; return 1; }
-    echo "build venv tools resolve to ${venv}/bin"
+    _gpu_tuned_py check-venv-resolution "${VIRTUAL_ENV}" "${resolved[@]}"
 }
 
 # gpu_tuned_freeze_requirements <requirements-file> -- write <requirements-file minus .txt>.lock from the ACTIVE build venv:
@@ -2036,17 +1947,15 @@ gpu_tuned_check_venv_resolution() {
 # gpu_tuned_install_setuptools to the current release, C8). The lock is what a build that passed was run with; commit it, and
 # builds install under it (gpu_tuned_pip_install_requirements), so a dependency does not move between releases unnoticed. It
 # is specific to the interpreter and platform that made it, and the header says which (H12).
+# Python since 2026-12-14: tuned_common.shell_commands (freeze-requirements, on PipRequirements) writes the lock's text;
+# the text above is its specification. The venv check, the redirect into the lock (so it is not opened when no venv is
+# active) and the count stay here; the python3 this shell resolves and its pipefail go in as arguments.
 gpu_tuned_freeze_requirements() {
     local req="${1:?usage: gpu_tuned_freeze_requirements <requirements-file>}" lock
     lock="${req%.txt}.lock"
     [[ -n "${VIRTUAL_ENV:-}" ]] || { echo "ERROR: gpu_tuned_freeze_requirements: no build venv is active." >&2; return 1; }
-    {
-        echo "# Locked by gpu_tuned_freeze_requirements from the build venv that passed, for ${req##*/}."
-        echo "# $(python3 -c 'import sys; print("Python", sys.version.split()[0])'), $(uname -m)."
-        echo "# Regenerate: build once with GPU_TUNED_UNLOCKED=1, run gpu_tuned_freeze_requirements, review the diff."
-        python3 -m pip freeze --disable-pip-version-check 2>/dev/null | grep -E '^[A-Za-z0-9_.-]+==' \
-            | grep -viE '^(pip|setuptools)==' | sort -f
-    } > "${lock}" || return 1
+    _gpu_tuned_py freeze-requirements "$(command -v python3 2>/dev/null || echo python3)" "${req}" \
+        "$( [[ -o pipefail ]] && echo 1 || true)" > "${lock}" || return 1
     echo "locked $(grep -c '==' "${lock}") packages in ${lock}"
 }
 
@@ -2057,28 +1966,15 @@ gpu_tuned_freeze_requirements() {
 # Either way it also passes GPU_TUNED_PYTEST_SPEC as a constraint: it caps pytest when the file asks for pytest and installs
 # nothing when it does not, so a requirements file may say a bare `pytest` and its lock records the version that resolved.
 # A lock whose pytest pin is outside the spec is refused before pip runs, with the way to regenerate it.
+# Python since 2026-12-14: tuned_common.shell_commands (pip-install-requirements, on PipRequirements); the text above is
+# its specification. pip runs on this shell's streams with its rc returned; the python3 this shell resolves and the
+# values go in as arguments. `|| return`, as bash's `|| rc=$?` did, keeps the ERR trap from firing inside the function:
+# under `| head` its message would hit the closed pipe and turn pip's rc into 141.
 gpu_tuned_pip_install_requirements() {
-    local req="${1:?usage: gpu_tuned_pip_install_requirements <requirements-file> [pip-args...]}" lock pinned cons rc=0
+    local req="${1:?usage: gpu_tuned_pip_install_requirements <requirements-file> [pip-args...]}"
     shift
-    lock="${req%.txt}.lock"
-    cons="$(mktemp "${TMPDIR:-/tmp}/gpu-tuned-constraints.XXXXXX")" || return 1
-    printf '%s\n' "${GPU_TUNED_PYTEST_SPEC}" > "${cons}"
-    if [[ -f "${lock}" && "${GPU_TUNED_UNLOCKED:-}" != "1" ]]; then
-        pinned="$(sed -n 's/^[Pp]ytest==\([^[:space:]]*\).*/\1/p' "${lock}" | head -1)"
-        if [[ -n "${pinned}" ]] && ! gpu_tuned_spec_allows python3 "${GPU_TUNED_PYTEST_SPEC}" "${pinned}"; then
-            echo "ERROR: ${lock##*/} pins pytest==${pinned}, outside ${GPU_TUNED_PYTEST_SPEC} (GPU_TUNED_PYTEST_SPEC)." >&2
-            echo "  Regenerate the lock: build once with GPU_TUNED_UNLOCKED=1, run gpu_tuned_freeze_requirements, review the diff." >&2
-            rm -f "${cons}"
-            return 1
-        fi
-        echo "installing ${req##*/} under ${lock##*/} and ${GPU_TUNED_PYTEST_SPEC}"
-        python3 -m pip install -r "${req}" -c "${lock}" -c "${cons}" "$@" || rc=$?
-    else
-        echo "installing ${req##*/} UNLOCKED (no ${lock##*/}, or GPU_TUNED_UNLOCKED=1), under ${GPU_TUNED_PYTEST_SPEC}"
-        python3 -m pip install -r "${req}" -c "${cons}" "$@" || rc=$?
-    fi
-    rm -f "${cons}"
-    return "${rc}"
+    _gpu_tuned_py pip-install-requirements "$(command -v python3 2>/dev/null || echo python3)" \
+        "${GPU_TUNED_PYTEST_SPEC}" "${GPU_TUNED_UNLOCKED:-}" "${TMPDIR:-/tmp}" "${req}" "$@" || return
 }
 
 # gpu_tuned_spec_allows <python> <requirement-spec> <version> -- rc 0 when <version> satisfies <requirement-spec> (e.g.
@@ -2094,13 +1990,11 @@ gpu_tuned_spec_allows() {
 
 # gpu_tuned_check_pytest <python> -- the pytest that <python> imports satisfies GPU_TUNED_PYTEST_SPEC. Call it after the
 # test dependencies are installed and before any test runs; prints the version so the log records it. No pytest is an error.
+# Python since 2026-12-14: tuned_common.shell_commands (check-pytest, on PipRequirements); the text above is its
+# specification, and the spec check is still spec_check.py run by <python>.
 gpu_tuned_check_pytest() {
-    local py="${1:?usage: gpu_tuned_check_pytest <python>}" have
-    have="$("${py}" -c 'from importlib.metadata import version; print(version("pytest"))' 2>/dev/null)" \
-        || { echo "ERROR: ${py} has no pytest installed (wanted ${GPU_TUNED_PYTEST_SPEC})." >&2; return 1; }
-    gpu_tuned_spec_allows "${py}" "${GPU_TUNED_PYTEST_SPEC}" "${have}" \
-        || { echo "ERROR: ${py} has pytest ${have}, outside ${GPU_TUNED_PYTEST_SPEC} (GPU_TUNED_PYTEST_SPEC)." >&2; return 1; }
-    echo "pytest ${have} (${GPU_TUNED_PYTEST_SPEC})"
+    local py="${1:?usage: gpu_tuned_check_pytest <python>}"
+    _gpu_tuned_py check-pytest "${py}" "${GPU_TUNED_PYTEST_SPEC}"
 }
 
 # gpu_tuned_setup_build_venv <venv-dir> <repo-root> -- the one way a build.sh gets its Python build venv (C9). It honours
@@ -2108,19 +2002,28 @@ gpu_tuned_check_pytest() {
 # (gpu_tuned_verify_venv), activates it in the calling shell, upgrades pip, and puts the current setuptools in
 # (gpu_tuned_install_setuptools), so setuptools is never missing or old for anything the build installs afterwards. A
 # build still ends its own pip section with gpu_tuned_install_setuptools (C8): a later `pip install -r` can pull it back down.
+# The venv is made by the resolver's Python (_gpu_tuned_py_bin, at least _GPU_TUNED_PY_MIN), and a reused venv whose
+# python is older than that is refused before activation.
 gpu_tuned_setup_build_venv() {
     local venv_dir="${1:?usage: gpu_tuned_setup_build_venv <venv-dir> <repo-root>}" repo_root="${2:?usage: gpu_tuned_setup_build_venv <venv-dir> <repo-root>}"
-    command -v python3 &>/dev/null || { echo "ERROR: python3 not found on PATH." >&2; return 1; }
+    local py
     if [[ "${GPU_TUNED_CLEAN_VENV:-}" == "1" && -d "${venv_dir}" ]]; then
         echo "GPU_TUNED_CLEAN_VENV=1: removing ${venv_dir} for a clean rebuild"
         rm -rf "${venv_dir}"
     fi
+    # Resolved after the clean: with the venv on PATH, the python3 before it was the one just removed.
+    py="$(_gpu_tuned_py_bin gpu_tuned_setup_build_venv)" || return 1
     if [[ -d "${venv_dir}" ]]; then
         # Reusing the venv is the default: the install is slow. Verify it was not copied from another checkout.
         gpu_tuned_verify_venv "${venv_dir}" "${repo_root}" || return 1
     else
-        python3 -m venv "${venv_dir}" || return 1
+        "${py}" -m venv "${venv_dir}" || return 1
     fi
+    # A reused venv made by an older Python is refused, not built on: every python3 below is the venv's.
+    _gpu_tuned_py_ok "${venv_dir}/bin/python" || {
+        echo "ERROR: gpu_tuned_setup_build_venv: ${venv_dir} runs Python $("${venv_dir}/bin/python" -I -c 'import platform; print(platform.python_version())' 2>/dev/null || echo "(does not run)"), older than ${_GPU_TUNED_PY_MIN}; rerun with GPU_TUNED_CLEAN_VENV=1." >&2
+        return 1
+    }
     # shellcheck source=/dev/null
     source "${venv_dir}/bin/activate" || return 1
     python3 -m pip install --quiet --disable-pip-version-check --upgrade pip || { echo "ERROR: could not upgrade pip in ${venv_dir}." >&2; return 1; }
@@ -2130,14 +2033,11 @@ gpu_tuned_setup_build_venv() {
 # gpu_tuned_check_venv_setuptools <venv-dir> -- the package-time gate (H10): the build venv's setuptools is at least
 # GPU_TUNED_SETUPTOOLS_MIN. Reads the venv's own python, not PATH. A reused venv that predates the minimum, or one that
 # was never set up by gpu_tuned_setup_build_venv, fails here instead of shipping a wheel built on it.
+# Python since 2026-12-14: tuned_common.shell_commands (check-venv-setuptools, on VenvCheck.setuptools_minimum); the
+# text above is its specification, and the order is still `sort -V -C`.
 gpu_tuned_check_venv_setuptools() {
-    local venv_dir="${1:?usage: gpu_tuned_check_venv_setuptools <venv-dir>}" have
-    [[ -x "${venv_dir}/bin/python" ]] || { echo "ERROR: no build venv python at ${venv_dir}/bin/python; the setuptools minimum cannot be checked." >&2; return 1; }
-    have="$("${venv_dir}/bin/python" -c 'import setuptools; print(setuptools.__version__)' 2>/dev/null)" \
-        || { echo "ERROR: the build venv ${venv_dir} has no importable setuptools." >&2; return 1; }
-    printf '%s\n%s\n' "${GPU_TUNED_SETUPTOOLS_MIN}" "${have}" | sort -V -C \
-        || { echo "ERROR: the build venv ${venv_dir} has setuptools ${have}, older than the minimum ${GPU_TUNED_SETUPTOOLS_MIN} (rebuild with GPU_TUNED_CLEAN_VENV=1 or run build.sh again)." >&2; return 1; }
-    echo "build venv setuptools ${have} (minimum ${GPU_TUNED_SETUPTOOLS_MIN})"
+    local venv_dir="${1:?usage: gpu_tuned_check_venv_setuptools <venv-dir>}"
+    _gpu_tuned_py check-venv-setuptools "${venv_dir}" "${GPU_TUNED_SETUPTOOLS_MIN}"
 }
 
 if [[ -z "${GPU_TUNED_NO_ERR_TRAP:-}" && -z "$(trap -p ERR)" ]]; then

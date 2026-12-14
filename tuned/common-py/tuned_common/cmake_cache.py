@@ -7,16 +7,20 @@ functions in tuned-common.sh are the specification. Since 2026-12-12 (user: "we 
 able to glob in python just as well") gpu_tuned_cmake_ignore_pip_prefixes is here too
 (ignored_pip_prefixes), with bash's glob rules, and since 2026-12-13 (user: "convert
 gpu_tuned_warn_pip_cmake_packages") the warning about clashing wheels (clashing_wheels,
-clash_warning).
+clash_warning). Since 2026-12-14 gpu_tuned_verify_consumer_configure is too
+(consumer_configure): cmake and mktemp run as bash ran them.
 """
 
 from locale import strxfrm
 from os import listdir
-from os.path import exists, isdir, lexists
+from os.path import exists, isdir, lexists, realpath
 from pathlib import Path
 from re import compile as re_compile
 from re import error as RegexError
 from re import search
+from shutil import rmtree
+from subprocess import PIPE, STDOUT
+from subprocess import run as run_process
 from typing import Callable, Optional
 
 from tuned_common.loader_check import LoaderCheck
@@ -25,6 +29,7 @@ _CONFLICT_RE = "^(librmm|rapids_logger|libkvikio|libraft|libcuvs)"
 _ENTRY_RE = re_compile(r"^[A-Za-z0-9_]+_(DIR|ROOT):[A-Z]+=")
 _SKIPPED_RE = re_compile(r"^(CMAKE_|SWIG_DIR:)")
 _NVTX3_RE = re_compile(r"^nvtx3_DIR:[A-Z]+=")
+_CONSUMER_VARS = ("nvtx3_DIR", "rmm_DIR", "rapids_logger_DIR")
 
 _NVTX3_NOTE = [
     "  nvtx3: this is NOT the tuned copy. The fleet fetches nvtx3 at the pinned "
@@ -278,6 +283,78 @@ class CMakeCache:
                 errors.extend(_NVTX3_NOTE)
         errors.append(_REMEDY)
         return errors
+
+    @staticmethod
+    def consumer_configure(
+        package: str, names: list[str], ignored: str
+    ) -> tuple[int, list[str]]:
+        """gpu_tuned_verify_consumer_configure: rc and its stderr lines.
+
+        A minimal CXX project doing find_package(<name> REQUIRED CONFIG) for each of
+        <names> is configured against only <package> (physical path, as `cd && pwd -P`)
+        with the ;-separated <ignored> prefixes ignored. A failed configure is the
+        ERROR line and cmake's output indented; then nvtx3_DIR must be set and it,
+        rmm_DIR and rapids_logger_DIR, where set, must point inside <package>. The
+        scratch directory comes from `mktemp -d` and is removed afterwards.
+        """
+        fn = "gpu_tuned_verify_consumer_configure"
+        if not isdir(package) or not names:
+            return 1, [
+                f"ERROR: {fn}: need <package-dir> and at least one package name."
+            ]
+        pkg = realpath(package)
+        made = run_process(["mktemp", "-d"], stdout=PIPE, check=False)
+        work = made.stdout.decode(errors="surrogateescape").rstrip("\n")
+        if made.returncode != 0 or not work:
+            return 1, []
+        try:
+            return CMakeCache._consumer(Path(work), pkg, names, ignored)
+        finally:
+            rmtree(work, ignore_errors=True)
+
+    @staticmethod
+    def _consumer(
+        work: Path, pkg: str, names: list[str], ignored: str
+    ) -> tuple[int, list[str]]:
+        """consumer_configure in its scratch directory <work>."""
+        project = "cmake_minimum_required(VERSION 3.26)\nproject(tuned_consumer CXX)\n"
+        project += "".join(f"find_package({name} REQUIRED CONFIG)\n" for name in names)
+        (work / "CMakeLists.txt").write_text(project)
+        argv = ["cmake", "-S", str(work), "-B", str(work / "b")]
+        argv += [f"-DCMAKE_PREFIX_PATH={pkg}", f"-DCMAKE_IGNORE_PREFIX_PATH={ignored}"]
+        try:
+            done = run_process(argv, stdout=PIPE, stderr=STDOUT, check=False)
+            rc, log = done.returncode, done.stdout
+        except OSError as error:
+            rc, log = 127, f"cmake: {error.strerror}\n".encode()
+        if rc != 0:
+            text = log.decode("utf-8", "replace").split("\n")
+            if text[-1] == "":
+                text.pop()
+            return 1, [
+                f"ERROR: a consumer cannot configure against {pkg} (find_package "
+                f"{' '.join(names)}):",
+                *(f"  {line}" for line in text),
+            ]
+        cache = work / "b" / "CMakeCache.txt"
+        lines = CMakeCache.lines(cache) if cache.is_file() else []
+        errors = []
+        for var in _CONSUMER_VARS:
+            entry = re_compile(f"^{var}:[A-Z]+=")
+            found = next((line for line in lines if entry.match(line)), "")
+            val = found.split("=", 1)[1] if found else ""
+            if not val or val.endswith("-NOTFOUND"):
+                if var == "nvtx3_DIR":
+                    errors.append(
+                        f"ERROR: the consumer never resolved nvtx3 from {pkg}; the "
+                        "package does not ship it."
+                    )
+                continue
+            if not val.startswith(f"{pkg}/"):
+                errors.append(
+                    f"ERROR: the consumer resolved {var} outside the package: {val}"
+                )
+        return (1 if errors else 0), errors
 
     @staticmethod
     def _under(value: str, prefix: str) -> bool:

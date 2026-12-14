@@ -28,6 +28,8 @@ Commands (the bash function each serves):
     verify-toolkit <id> <cuda-home> <toolkit-cuda-home> <nvcc-release> <nccl-version>
                                              gpu_tuned_verify_toolkit, all but its PATH
                                              gate; prints the OK line
+    check-toolkit-path <cuda-home> <first-nvcc> <path> <strict>
+                                             gpu_tuned_check_toolkit_path
     jobs                                     gpu_tuned_jobs
     assert-platform <uname-m> [<variant>]    gpu_tuned_assert_platform
     assert-host-os <os> [<variant>]          gpu_tuned_assert_host_os
@@ -63,11 +65,25 @@ Commands (the bash function each serves):
                                             gpu_tuned__verify_json_fields
     audit-deps <pip-audit-version> <allow-file> <wheel> <log> [<pip-arg>...]
                                              gpu_tuned_audit_deps
+    check-pytest <python> <spec>             gpu_tuned_check_pytest
+    freeze-requirements <python3> <requirements> <pipefail>
+                                             gpu_tuned_freeze_requirements, the lock's
+                                             text (bash redirects it and counts)
+    pip-install-requirements <python3> <spec> <unlocked> <tmpdir> <requirements>
+        [<pip-arg>...]                       gpu_tuned_pip_install_requirements
+    verify-consumer-configure <home> <virtual-env> [<package-dir> <name>...]
+                                             gpu_tuned_verify_consumer_configure
     audit-freeze-reqs <freeze.txt>           gpu_tuned_audit_venv, what to audit
     audit-verdict <audit.json> <allow-file>  _gpu_tuned_pip_audit_verdict
     verify-venv <venv-dir> <repo-root>       gpu_tuned_verify_venv
+    check-mapped-libs <python> <mode> <prefixes> <setup-code>
+                                             gpu_tuned_check_mapped_libs
     audit-pinned <pip-cmd> [<pkg>=<tag>...]  gpu_tuned_audit_pinned
     audit-stray <pip-cmd> [<pkg>...]         gpu_tuned_audit_stray
+    check-venv-resolution <virtual-env> [<tool>=<resolved>...]
+                                             gpu_tuned_check_venv_resolution
+    check-venv-setuptools <venv-dir> <minimum>
+                                             gpu_tuned_check_venv_setuptools
     native-tag-fields <tag>                  gpu_tuned_native_tag_fields
     newest-release-tag <variant> <cuNNN>     (tags on stdin)
                                              gpu_tuned_newest_release_tag
@@ -135,6 +151,7 @@ from tuned_common.git_repo import GitRepo
 from tuned_common.host_platform import HostPlatform
 from tuned_common.jit_cache_gate import JitCacheGate
 from tuned_common.lib_stamp import LibStamp
+from tuned_common.mapped_libs import MappedLibs
 from tuned_common.gh_cli import GhCli
 from tuned_common.loader_check import LoaderCheck
 from tuned_common.native_tag import NativeTag
@@ -143,6 +160,7 @@ from tuned_common.release_gates import ReleaseGates
 from tuned_common.release_publish import ReleasePublish
 from tuned_common.release_repo import ReleaseRepo
 from tuned_common.pip_audit_report import NOTHING_PINNED, PipAuditReport
+from tuned_common.pip_requirements import PipRequirements
 from tuned_common.env_file import EnvFile
 from tuned_common.release_label import ReleaseLabel
 from tuned_common.sha256_sidecar import Sha256Sidecar
@@ -193,6 +211,12 @@ class ShellCommands:
             "toolkit-list": ("gpu_tuned_load_toolkit", 1, 1, self.toolkit_list),
             "toolkit-env": ("gpu_tuned_load_toolkit", 3, 3, self.toolkit_env),
             "verify-toolkit": ("gpu_tuned_verify_toolkit", 5, 5, self.verify_toolkit),
+            "check-toolkit-path": (
+                "gpu_tuned_check_toolkit_path",
+                4,
+                4,
+                self.check_toolkit_path,
+            ),
             "jobs": ("gpu_tuned_jobs", 0, 0, self.jobs),
             "assert-platform": (
                 "gpu_tuned_assert_platform",
@@ -286,6 +310,25 @@ class ShellCommands:
                 self.verify_json_fields,
             ),
             "audit-deps": ("gpu_tuned_audit_deps", 4, _ANY, self.audit_deps),
+            "check-pytest": ("gpu_tuned_check_pytest", 2, 2, self.check_pytest),
+            "verify-consumer-configure": (
+                "gpu_tuned_verify_consumer_configure",
+                2,
+                _ANY,
+                self.verify_consumer_configure,
+            ),
+            "freeze-requirements": (
+                "gpu_tuned_freeze_requirements",
+                3,
+                3,
+                self.freeze_requirements,
+            ),
+            "pip-install-requirements": (
+                "gpu_tuned_pip_install_requirements",
+                5,
+                _ANY,
+                self.pip_install_requirements,
+            ),
             "audit-freeze-reqs": (
                 "gpu_tuned_audit_venv",
                 1,
@@ -299,8 +342,26 @@ class ShellCommands:
                 self.audit_verdict,
             ),
             "verify-venv": ("gpu_tuned_verify_venv", 2, 2, self.verify_venv),
+            "check-mapped-libs": (
+                "gpu_tuned_check_mapped_libs",
+                4,
+                4,
+                self.check_mapped_libs,
+            ),
             "audit-pinned": ("gpu_tuned_audit_pinned", 1, _ANY, self.audit_pinned),
             "audit-stray": ("gpu_tuned_audit_stray", 1, _ANY, self.audit_stray),
+            "check-venv-resolution": (
+                "gpu_tuned_check_venv_resolution",
+                1,
+                _ANY,
+                self.check_venv_resolution,
+            ),
+            "check-venv-setuptools": (
+                "gpu_tuned_check_venv_setuptools",
+                2,
+                2,
+                self.check_venv_setuptools,
+            ),
             "native-tag-fields": (
                 "gpu_tuned_native_tag_fields",
                 1,
@@ -559,6 +620,12 @@ class ShellCommands:
         self._say([(ERR, f"WARNING: gpu_tuned_verify_toolkit: {w}") for w in warnings])
         self._print(ok)
 
+    def check_toolkit_path(self, args: list[str]) -> None:
+        """The PATH gate: <cuda-home> <first-nvcc> <path> <strict>, all from the shell."""
+        cuda_home, first, path, strict = args
+        rc, lines = ToolkitSpec.path_gate(cuda_home, first, path, strict == "1")
+        self._checked(rc, [(False, line) for line in lines])
+
     def jobs(self, args: list[str]) -> None:
         """The default parallel job count (BuildJobs.default, nproc as GNU counts)."""
         try:
@@ -715,6 +782,14 @@ class ShellCommands:
             self._say([(ERR, problem)])
             raise _Refused("")
 
+    def verify_consumer_configure(self, args: list[str]) -> None:
+        """<home> <virtual-env> [<package-dir> <cmake-package>...]: a consumer configures."""
+        home, virtual_env, *rest = args
+        package, names = (rest[0], rest[1:]) if rest else ("", [])
+        ignored = ";".join(self._pip_prefixes(home, virtual_env)) if rest else ""
+        rc, lines = CMakeCache.consumer_configure(package, names, ignored)
+        self._checked(rc, [(False, line) for line in lines])
+
     def cmake_ignore_pip_prefixes(self, args: list[str]) -> None:
         """The ;-separated prefixes, with no newline (bash's printf '%s')."""
         self._stdout.write(";".join(self._pip_prefixes(args[0], args[1])))
@@ -769,6 +844,27 @@ class ShellCommands:
         if rc:
             raise _Refused("", rc=rc)
 
+    def check_pytest(self, args: list[str]) -> None:
+        """<python>'s pytest satisfies <spec> (GPU_TUNED_PYTEST_SPEC, as an argument)."""
+        if not self._pip_requirements(*args).check_pytest():
+            raise _Refused("")
+
+    def freeze_requirements(self, args: list[str]) -> None:
+        """The lock's text on stdout: <python3> <requirements> <pipefail>, from the shell."""
+        python, requirements, pipefail = args
+        pip = self._pip_requirements(python, "")
+        rc = pip.freeze(requirements, pipefail == "1", self._stdout)
+        if rc:
+            raise _Refused("", rc=rc)
+
+    def pip_install_requirements(self, args: list[str]) -> None:
+        """pip install -r under the lock: <python3> <spec> <unlocked> <tmpdir> <req> [args]."""
+        python, spec, unlocked, tmpdir, requirements, *pip_args = args
+        pip = self._pip_requirements(python, spec)
+        rc = pip.install(requirements, pip_args, unlocked == "1", tmpdir)
+        if rc:
+            raise _Refused("", rc=rc)
+
     def audit_freeze_reqs(self, args: list[str]) -> None:
         """A venv's pip freeze as requirements (stdout) and notes (stderr)."""
         try:
@@ -787,6 +883,21 @@ class ShellCommands:
         passed, lines = DependencyAudit.report_lines(Path(args[0]), args[1])
         self._verdict(passed, lines)
 
+    def check_mapped_libs(self, args: list[str]) -> None:
+        """<python> <mode> <prefixes> <setup>: each library mapped from one file."""
+        python, mode, prefixes, setup = args
+        fn = "gpu_tuned_check_mapped_libs"
+        if not python or not setup:
+            usage = f"usage: {fn} <python> <strict|allow-identical> "
+            raise _Refused(usage + "<venv-only-prefixes> <setup-code>", end="", rc=2)
+        if mode not in ("strict", "allow-identical"):
+            raise _Refused(
+                f"the mode must be strict or allow-identical, not '{mode}'", rc=2
+            )
+        self._stdout.flush()
+        rc, lines = MappedLibs.check(python, mode, prefixes, setup)
+        self._checked(rc, [(True, line) for line in lines])
+
     def verify_venv(self, args: list[str]) -> None:
         """Refuse a venv or build/ copied from another checkout, or stale egg-info."""
         problem = VenvCheck.verify(args[0], args[1])
@@ -796,6 +907,20 @@ class ShellCommands:
     def audit_pinned(self, args: list[str]) -> None:
         """Each package's installed version; a missing tuned tag is a warning."""
         self._say(VenvCheck.pinned(args[0], args[1:]))
+
+    def check_venv_resolution(self, args: list[str]) -> None:
+        """<virtual-env> [<tool>=<resolved>...]: the venv's tools come first (H11)."""
+        rc, lines = VenvCheck.resolution(args[0], args[1:])
+        self._say(lines)
+        if rc:
+            raise _Refused("", rc=rc)
+
+    def check_venv_setuptools(self, args: list[str]) -> None:
+        """<venv-dir> <minimum>: the venv's setuptools is at least the minimum (H10)."""
+        rc, lines = VenvCheck.setuptools_minimum(args[0], args[1])
+        self._say(lines)
+        if rc:
+            raise _Refused("", rc=rc)
 
     def audit_stray(self, args: list[str]) -> None:
         """A warning for each named package that is installed."""
@@ -1024,6 +1149,19 @@ class ShellCommands:
             lambda on_stdout, text: self._say([(OUT if on_stdout else ERR, text)]),
             pwd,
         )
+
+    def _pip_requirements(self, python: str, pytest_spec: str) -> PipRequirements:
+        """A PipRequirements whose lines go to this command's streams, flushed.
+
+        stdout is flushed before each line so that what a child prints on the
+        inherited streams stays in order with ours.
+        """
+
+        def say(on_stdout: bool, text: str) -> None:
+            self._say([(OUT if on_stdout else ERR, text)])
+
+        self._stdout.flush()
+        return PipRequirements(python, pytest_spec, say)
 
     def _verdict(self, passed: bool, lines: list[tuple[bool, str]]) -> None:
         """Print (on_stdout, text) lines in order; rc 1 unless <passed>."""

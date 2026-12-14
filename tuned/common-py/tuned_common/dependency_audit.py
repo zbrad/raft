@@ -2,8 +2,9 @@
 throwaway venv, and pip-audit checks those versions against PyPI's advisory data.
 
 Port of gpu_tuned_audit_deps and _gpu_tuned_pip_audit_verdict from tuned-common.sh
-(2026-12-13), with their lines and order. The same programs run as bash ran them:
-python3 from PATH makes the venv, its pip installs pip-audit and resolves the wheel
+(2026-12-13), with their lines and order. The same programs run as bash ran them,
+except that the running Python (the bridge's, at least _GPU_TUNED_PY_MIN), not python3
+from PATH, makes the venv (2026-12-14). The venv's pip installs pip-audit and resolves the wheel
 (`pip install --dry-run --report`), and its pip-audit checks the result. Everything the
 audit prints, its own lines and the programs' output, goes to one stream and to the log,
 as bash's `2>&1 | tee <log>` did; the verdict is the log's RESULT line, as there.
@@ -17,9 +18,9 @@ from json import loads
 from logging import getLogger
 from os.path import basename
 from pathlib import Path
-from shutil import which
 from subprocess import DEVNULL, PIPE, STDOUT, Popen
 from subprocess import run as run_process
+from sys import executable
 from tempfile import TemporaryDirectory
 from typing import Optional, TextIO
 
@@ -49,10 +50,6 @@ class DependencyAudit:
         <pip_args> go to the resolving pip install, before the wheel. Only the
         failures before the log is opened go to <err>.
         """
-        python = which("python3")
-        if python is None:
-            err.write("ERROR: python3 is needed for the dependency audit.\n")
-            return 1
         try:
             log_file = open(log, "w", encoding="utf-8", errors="surrogateescape")
         except OSError as error:
@@ -65,7 +62,7 @@ class DependencyAudit:
                     stream.write(text)
                     stream.flush()
 
-            self._audit(python, wheel, pip_args, Path(work), say)
+            self._audit(executable, wheel, pip_args, Path(work), say)
         text = Path(log).read_text(encoding="utf-8", errors="surrogateescape")
         return 0 if _RESULT in text.split("\n") else 1
 
