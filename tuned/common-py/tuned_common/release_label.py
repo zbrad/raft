@@ -23,7 +23,13 @@ _VARIANT = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 _INT = r"(?:0|[1-9][0-9]*)"
 _SEQ_RE = re.compile(rf"^{_INT}$")
 _VERSION_RE = re.compile(rf"^{_INT}(?:\.{_INT}){{0,3}}$")
-# The three forms gpu_tuned_date_label reads, in the order it tries them.
+# The forms gpu_tuned_date_label reads, in the order it tries them: the stamp
+# <YYYYMMDDhhmm> (2026-12-15) in a wheel version and a tag, then the older <day>.<seq>.
+_STAMP = r"[1-9][0-9]{11}"
+_WHEEL_STAMP_RE = re.compile(rf"\.cu[0-9]+\.({_STAMP})$")
+_TAG_STAMP_RE = re.compile(
+    rf"^v{_INT}(?:\.{_INT}){{0,3}}-({_STAMP})-{_VARIANT}-cu[0-9]+$"
+)
 _WHEEL_RE = re.compile(rf"\.cu[0-9]+\.([1-9][0-9]{{7}})(?:\.({_INT}))?$")
 _TAG_V0_RE = re.compile(rf"^v0\.([1-9][0-9]{{7}})\.({_INT})-{_VARIANT}-cu[0-9]+$")
 _TAG_VERSION_RE = re.compile(
@@ -38,8 +44,14 @@ class ReleaseLabel:
     def date_label(version: str) -> Optional[DateLabel]:
         """The label a wheel version or native tag carries, or None.
 
-        Sequence 0 reads as the bare date, as in bash.
+        A <YYYYMMDDhhmm> stamp is read first; in the older form sequence 0 reads as
+        the bare date, as in bash.
         """
+        stamp = _WHEEL_STAMP_RE.search(version) or _TAG_STAMP_RE.match(version)
+        if stamp is not None:
+            if not DateLabel.valid_stamp(stamp.group(1)):
+                return None
+            return DateLabel.from_stamp(stamp.group(1))
         match = _WHEEL_RE.search(version)
         if match is None:
             for pattern in (_TAG_V0_RE, _TAG_VERSION_RE):
@@ -54,10 +66,12 @@ class ReleaseLabel:
     def next_seq(day: str, taken: Iterable[DateLabel]) -> int:
         """The lowest sequence whose label for <day> is not in <taken>.
 
+        Stamp labels carry no sequence and take none.
+
         Raises:
             ValueError: <day> is not a valid date.
         """
-        used = {label.seq for label in taken if label.day == day}
+        used = {label.seq for label in taken if label.day == day and not label.is_stamp}
         seq = DateLabel(day).seq
         while seq in used:
             seq += 1
@@ -67,15 +81,20 @@ class ReleaseLabel:
     def native_tag(
         target: BuildTarget, label: DateLabel, version: Optional[str] = None
     ) -> str:
-        """The release tag of a native build, e.g. v1.1.1-20261210.0-rtx50-win-cu134.
+        """The release tag of a native build, e.g. v1.1.1-202612152147-rtx50-win-cu134
+        for a stamp label, v1.1.1-20261210.0-rtx50-win-cu134 for an older one.
 
-        Without <version>, the older v0.<date>.<seq>-<variant>-<cuda> form.
+        Without <version>, the older v0.<date>.<seq>-<variant>-<cuda> form, which
+        takes no stamp.
 
         Raises:
             ValueError: a malformed upstream version.
         """
-        suffix = f"{label.day}.{label.seq}-{target.variant}-{target.cuda_tag}"
+        written = str(label) if label.is_stamp else f"{label.day}.{label.seq}"
+        suffix = f"{written}-{target.variant}-{target.cuda_tag}"
         if not version:
+            if label.is_stamp:
+                raise ValueError("the v0.<date>.<seq> tag form takes no stamp label")
             return f"v0.{suffix}"
         if _VERSION_RE.match(version) is None or version == "0":
             raise ValueError(

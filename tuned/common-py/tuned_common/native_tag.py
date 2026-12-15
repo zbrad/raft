@@ -4,12 +4,15 @@ Port of gpu_tuned_native_tag_fields, gpu_tuned_newest_release_tag and
 gpu_tuned_check_release_tag from tuned-common.sh (2026-12-12), one grammar for all
 three:
 
+    v26.12.0-202612152147-gb10-cu134        26.12.0 202612152147 0 gb10 cu134
     v1.0.0-20261115.1-gb10-cu134            1.0.0 20261115 1 gb10 cu134
     v0.20261011.0-gb10-cu134                0 20261011 0 gb10 cu134
 
-An impossible date reads as no tag. Ranking is by upstream version (each part a
-number), then date, then sequence, never list order; ties keep the first tag listed,
-as bash did. The SemVer form and its release/dev channels (2026-11-16) were dropped on
+The first is the UTC stamp form (2026-12-15, docs/VERSIONING.md): its date field is the
+12-digit stamp and its sequence is always 0. An impossible date or time reads as no tag.
+Ranking is by upstream version (each part a number), then the label (every stamp above
+every older <date>.<seq>, as DateLabel orders them), never list order; ties keep the
+first tag listed, as bash did. The SemVer form and its release/dev channels (2026-11-16) were dropped on
 2026-12-12 (user decision); no release ever used them.
 """
 
@@ -24,6 +27,10 @@ from tuned_common.release_label import ReleaseLabel
 logger = getLogger(__name__)
 
 _V0 = r"v0\.([1-9][0-9]{7})\.(0|[1-9][0-9]*)-([a-z][a-z0-9]*(-[a-z0-9]+)*)-(cu[0-9]+)"
+_STAMPED = (
+    r"v((0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3})-([1-9][0-9]{11})-"
+    r"([a-z][a-z0-9]*(-[a-z0-9]+)*)-(cu[0-9]+)"
+)
 _VERSIONED = (
     r"v((0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3})-([1-9][0-9]{7})\.(0|[1-9][0-9]*)-"
     r"([a-z][a-z0-9]*(-[a-z0-9]+)*)-(cu[0-9]+)"
@@ -51,6 +58,16 @@ class NativeTag:
     def fields(tag: str) -> Optional[_Fields]:
         """The fields of a dated native tag, or None for anything else."""
         found: Optional[_Fields] = None
+        if (stamped := fullmatch(_STAMPED, tag)) is not None:
+            if not DateLabel.valid_stamp(stamped.group(5)):
+                return None
+            return _Fields(
+                stamped.group(1),
+                stamped.group(5),
+                "0",
+                stamped.group(6),
+                stamped.group(8),
+            )
         if (v0 := fullmatch(_V0, tag)) is not None:
             found = _Fields("0", v0.group(1), v0.group(2), v0.group(3), v0.group(5))
         elif (versioned := fullmatch(_VERSIONED, tag)) is not None:
@@ -119,15 +136,19 @@ class NativeTag:
             return True, ""
         return False, (
             f"ERROR: gpu_tuned_check_release_tag: release tag '{tag}' carries no date "
-            "label. Native tags are v<upstream-version>-<YYYYMMDD>.<seq>-<variant>-"
-            "cu<cuda> or the older v0.<YYYYMMDD>.<seq>-<variant>-cu<cuda> "
-            "(gpu_tuned_native_tag); wheel tags end <variant>.cu<cuda>.<YYYYMMDD>"
-            "[.<seq>] (docs/ARCHITECTURE.md E2)."
+            "label. Native tags are v<upstream-version>-<YYYYMMDDhhmm>-<variant>-"
+            "cu<cuda>, or the older v<upstream-version>-<YYYYMMDD>.<seq>-<variant>-"
+            "cu<cuda> and v0.<YYYYMMDD>.<seq>-<variant>-cu<cuda> "
+            "(gpu_tuned_native_tag); wheel tags end <variant>.cu<cuda>.<YYYYMMDDhhmm>"
+            ", or the older <variant>.cu<cuda>.<YYYYMMDD>[.<seq>] "
+            "(docs/ARCHITECTURE.md E2)."
         )
 
     @staticmethod
     def _rank(found: _Fields) -> str:
-        """bash's ranking key: 4 version parts, date, sequence."""
+        """bash's ranking key: 4 version parts, then the label: form (1 for a stamp,
+        0 for the older <date>.<seq>), date or stamp, sequence."""
         parts = [*found.version.split("."), "0", "0", "0", "0"]
         version_key = "".join(f"{int(p):012d}" for p in parts)[:48]
-        return f"{version_key} {found.date} {int(found.seq):012d}"
+        form = 1 if len(found.date) == 12 else 0
+        return f"{version_key} {form} {found.date:<12} {int(found.seq):012d}"

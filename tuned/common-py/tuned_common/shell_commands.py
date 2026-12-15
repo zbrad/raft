@@ -539,7 +539,7 @@ class ShellCommands:
             label = DateLabel.parse(text)
         except ValueError:
             raise _Refused(
-                f"need <variant> <cuNNN> <YYYYMMDD[.seq]> [<upstream-version>], got "
+                f"need <variant> <cuNNN> <YYYYMMDDhhmm | YYYYMMDD[.seq]> [<upstream-version>], got "
                 f"'{variant}' '{cuda_tag}' '{text}' '{version}'"
             ) from None
         try:

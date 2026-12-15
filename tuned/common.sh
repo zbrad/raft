@@ -1059,8 +1059,21 @@ gpu_tuned_valid_date() {
     [ "$(date -u -d "${d:0:4}-${d:4:2}-${d:6:2}" +%Y%m%d 2>/dev/null || true)" = "${d}" ]
 }
 
-# gpu_tuned_local_version_dated <variant> <cuda-compact> <YYYYMMDD> [<seq>] --
-# prints the date-form PEP 440 local label: <variant>.cu<cuda>.<YYYYMMDD>.<seq>
+# gpu_tuned_valid_stamp <YYYYMMDDhhmm> -- succeeds for a release-label stamp (2026-12-15,
+# docs/VERSIONING.md): a real calendar date (gpu_tuned_valid_date) and a 24-hour UTC time,
+# hh 00-23 and mm 00-59. DateLabel.valid_stamp is the Python twin.
+gpu_tuned_valid_stamp() {
+    local s="${1:-}"
+    [[ "${s}" =~ ^[1-9][0-9]{11}$ ]] || return 1
+    [[ "${s:8:4}" =~ ^([01][0-9]|2[0-3])[0-5][0-9]$ ]] || return 1
+    gpu_tuned_valid_date "${s:0:8}"
+}
+
+# gpu_tuned_local_version_dated <variant> <cuda-compact> <YYYYMMDDhhmm | YYYYMMDD> [<seq>] --
+# prints the date-form PEP 440 local label: <variant>.cu<cuda>.<YYYYMMDDhhmm> for a UTC stamp
+# (2026-12-15, docs/VERSIONING.md: one segment, because PEP 440 drops the leading zeros of a
+# separate .hhmm), which takes no <seq> (0 or empty only), or the older
+# <variant>.cu<cuda>.<YYYYMMDD>.<seq> for an 8-digit date.
 # A hyphenated variant is written with dots here and only here, through
 # gpu_tuned_variant_label: pass rtx50-win, get rtx50.win.cu134.<date>.<seq>, because
 # PEP 440 would make that substitution itself and leave the filename disagreeing
@@ -1086,8 +1099,20 @@ gpu_tuned_local_version_dated() {
         echo "ERROR: gpu_tuned_local_version_dated: cuda-compact '${cuda}' must be digits only (e.g. 134 for CUDA 13.4)." >&2
         return 1
     fi
+    if [[ ${#date} -eq 12 ]]; then
+        if ! gpu_tuned_valid_stamp "${date}"; then
+            echo "ERROR: gpu_tuned_local_version_dated: stamp '${date}' must be a real UTC date and 24-hour time as YYYYMMDDhhmm." >&2
+            return 1
+        fi
+        if [[ "${seq}" != "0" ]]; then
+            echo "ERROR: gpu_tuned_local_version_dated: a YYYYMMDDhhmm stamp takes no sequence (got '${seq}')." >&2
+            return 1
+        fi
+        echo "${vlabel}.cu${cuda}.${date}"
+        return 0
+    fi
     if ! gpu_tuned_valid_date "${date}"; then
-        echo "ERROR: gpu_tuned_local_version_dated: date '${date}' must be a real calendar date as YYYYMMDD, not starting with 0." >&2
+        echo "ERROR: gpu_tuned_local_version_dated: date '${date}' must be a real calendar date as YYYYMMDD (or a YYYYMMDDhhmm stamp), not starting with 0." >&2
         return 1
     fi
     if [[ ! "${seq}" =~ ^(0|[1-9][0-9]*)$ ]]; then
@@ -1262,6 +1287,22 @@ gpu_tuned_next_seq() {
 gpu_tuned_label_seq() {
     local label="${1:-}"
     if [[ "${label}" == *.* ]]; then printf '%s\n' "${label#*.}"; else printf '0\n'; fi
+}
+
+# gpu_tuned_label_text <label> -- the label as a tag or file name writes it: a <YYYYMMDDhhmm>
+# stamp as it is, an older "<YYYYMMDD>[.<seq>]" label as <YYYYMMDD>.<seq> with the sequence
+# always written. Use it instead of splicing "${label%%.*}.$(gpu_tuned_label_seq ...)", which
+# turns a stamp into "<stamp>.0". Refuses (returns 1) anything else.
+gpu_tuned_label_text() {
+    local label="${1:-}"
+    if [[ ${#label} -eq 12 ]] && gpu_tuned_valid_stamp "${label}"; then
+        printf '%s\n' "${label}"
+    elif gpu_tuned_valid_date "${label%%.*}" && [[ "${label}" != *.* || "${label#*.}" =~ ^[1-9][0-9]*$ ]]; then
+        printf '%s.%s\n' "${label%%.*}" "$(gpu_tuned_label_seq "${label}")"
+    else
+        echo "ERROR: gpu_tuned_label_text: '${label}' is not a <YYYYMMDDhhmm> or <YYYYMMDD>[.<seq>] label." >&2
+        return 1
+    fi
 }
 
 # gpu_tuned_allocate_date_label [dir] [remote] -- prints the label for a build of HEAD:

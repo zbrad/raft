@@ -1,10 +1,10 @@
 {
   "source": "zbrad/tuned-common",
   "tool": "tools/vendor.py",
-  "commit": "f64a6f72547195ced060e9110cbdcd5bdf525dc8",
+  "commit": "970e38c08a6ce7e2f5df1e78ad46aa4502e3dc2f",
   "last_run": {
-    "target": "f64a6f72547195ced060e9110cbdcd5bdf525dc8",
-    "base": "1dabd4fd2854d571281207bd5d21f6d043c28bed",
+    "target": "970e38c08a6ce7e2f5df1e78ad46aa4502e3dc2f",
+    "base": "f64a6f72547195ced060e9110cbdcd5bdf525dc8",
     "result": "ok",
     "message": "",
     "files": [
@@ -165,8 +165,8 @@
       {
         "dest": "tuned/common-py/tuned_common/date_label.py",
         "source": "python/tuned_common/date_label.py",
-        "outcome": "unchanged",
-        "sha256": "b6e4dafb7677498871bd92d9f42e53827e8ecd5249b6fb5cf8267a88e8ff35c3",
+        "outcome": "updated",
+        "sha256": "544bbf897a1e0f72fae7abc9aa339ddf78cc6f22ca774e9d43c1fa90954938c6",
         "note": ""
       },
       {
@@ -270,8 +270,8 @@
       {
         "dest": "tuned/common-py/tuned_common/native_tag.py",
         "source": "python/tuned_common/native_tag.py",
-        "outcome": "unchanged",
-        "sha256": "03096a5d043216990dbf6ac0a899baa1ebaa514035b5d0b1ee60234554314491",
+        "outcome": "updated",
+        "sha256": "362e00e75704b7b32f91438d353d188380c8e8626c8b1e71cae224f3f0d822ab",
         "note": ""
       },
       {
@@ -298,8 +298,8 @@
       {
         "dest": "tuned/common-py/tuned_common/release_label.py",
         "source": "python/tuned_common/release_label.py",
-        "outcome": "unchanged",
-        "sha256": "096beb72544c774c7ffa753b95b214e0f4e3a2f931f5a49290ce9131c72d7408",
+        "outcome": "updated",
+        "sha256": "6473f634e42088b0bfe46c5e81a2375c4dfaac3709677a50ef424037a2bc7068",
         "note": ""
       },
       {
@@ -326,8 +326,8 @@
       {
         "dest": "tuned/common-py/tuned_common/shell_commands.py",
         "source": "python/tuned_common/shell_commands.py",
-        "outcome": "unchanged",
-        "sha256": "10f116e9589e441732db4da49940f48070a83a41a3680fa0cdfef5b4df2a9b95",
+        "outcome": "updated",
+        "sha256": "a64794ae518c8afb98363776e9c7a5cfc6da2a26531f1ed857c4884a9f7715bf",
         "note": ""
       },
       {
@@ -368,15 +368,15 @@
       {
         "dest": "tuned/common-py/tuned_common/wheel_label.py",
         "source": "python/tuned_common/wheel_label.py",
-        "outcome": "unchanged",
-        "sha256": "25dc0f1d5143b41341784ef905c571a66cb882564ba148f2d7d164f494c2b6dd",
+        "outcome": "updated",
+        "sha256": "660297353132f3a393cb00c61a3ffda8d48b3affd3739091002e0bd19252d5de",
         "note": ""
       },
       {
         "dest": "tuned/common.sh",
         "source": "tuned-common.sh",
         "outcome": "updated",
-        "sha256": "54bd75e0f60af278963864062c5b72698fd45d212c03df8cb13d64a1a77f43e6",
+        "sha256": "afbf8b4619e1da6235ec1d186a698a31194fe28f015eecf43302592ad8ecb150",
         "note": ""
       }
     ]
