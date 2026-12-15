@@ -47,7 +47,10 @@ RAFT_LIB_NAME="raft-${GPU_TUNED_VARIANT}-${CUDA_TAG}"
 # cuco::roaring_bitmap::from_indices, which the older pinned cuco lacks. Exactly two packages differ
 # between the two pins: cuco 4b26118c -> 8ed532dc, and CCCL (labelled 3.5.0 in both) 399863ef ->
 # b98d4bd6, so raft was rebuilt, retested and republished with the same pin.
-RAPIDS_CMAKE_PIN_SHA="61a96c8f29731affd7fd913a586673dd057dc3b0"
+# 2026-12-14: moved to 9c21ab54, rapids-cmake's v26.12.00 release tag, with raft and cuVS on their v26.12.00
+# tags. cuVS 26.12.00's sparse distance uses cuda::hash, which CCCL 3.5.0 lacks. Exactly one package
+# differs between the two pins: CCCL 3.5.0 -> 3.6.0, so raft is rebuilt and retested with the same pin.
+RAPIDS_CMAKE_PIN_SHA="9c21ab5477c1b287b31569811dc90f333b227f8f"
 
 BUILD_DIR="$(gpu_tuned_out_dir build "${PROJECT_ROOT}" "${CUDA_TAG}" "${GPU_TUNED_VARIANT}")"
 gpu_tuned_assert_cmake_cache_consistent "${BUILD_DIR}" || exit 1
