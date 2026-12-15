@@ -1908,11 +1908,11 @@ _gpu_tuned_pip_audit_verdict() {
 # Prints the version so the build log records it.
 GPU_TUNED_SETUPTOOLS_MIN="${GPU_TUNED_SETUPTOOLS_MIN:-84.2}"
 
-# GPU_TUNED_PYTEST_SPEC -- the one pytest limit for every tuned repo (user, 2026-11-08). pytest 9.2.0 (pytest-dev/pytest#14758)
-# breaks PyTorch's run_test.py collection, so whole test modules ran no tests and passed; the cap stays until
-# pytorch/pytorch#202406 is in our pytorch checkout. gpu_tuned_pip_install_requirements applies it as a constraint and
-# gpu_tuned_check_pytest verifies the installed pytest.
-GPU_TUNED_PYTEST_SPEC="${GPU_TUNED_PYTEST_SPEC:-pytest<9.2}"
+# GPU_TUNED_PYTEST_SPEC -- the one pytest limit for every tuned repo: pytest>=9.2.0 (user, 2026-12-14; it replaced the
+# 2026-11-08 cap pytest<9.2). pytest 9.2 (pytest-dev/pytest#14758) broke two pieces of PyTorch's test tooling; the
+# pytorch tuned branch carries both fixes (upstream 15e37255f66, and pytorch/pytorch#202406, still open upstream).
+# gpu_tuned_pip_install_requirements applies it as a constraint and gpu_tuned_check_pytest verifies the installed pytest.
+GPU_TUNED_PYTEST_SPEC="${GPU_TUNED_PYTEST_SPEC:-pytest>=9.2.0}"
 
 gpu_tuned_install_setuptools() {
     local have
