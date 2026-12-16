@@ -149,6 +149,11 @@ class _Gates:
             tag_ok, "tag carries a date label", f"tag {v['tag']} carries no date label"
         )
         self._gate(
+            ReleaseRepo.tag_free(v["tag"])[0],
+            "tag is not on origin yet",
+            f"tag {v['tag']} is already on origin, or origin cannot be read",
+        )
+        self._gate(
             ReleaseRepo.clean_tree(getcwd())[0],
             "clean tracked tree",
             "tracked files differ from HEAD (commit or stash)",

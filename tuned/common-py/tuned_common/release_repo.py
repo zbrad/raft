@@ -1,10 +1,11 @@
-"""The two git preconditions of a release: a clean tracked tree, and HEAD on origin.
+"""The git preconditions of a release: a clean tracked tree, HEAD on origin, a free tag.
 
 Port of gpu_tuned_require_clean_tree and gpu_tuned_require_pushed from tuned-common.sh
 (2026-12-12), with their messages. A published build must match the commit its stamp
 names (so no tracked change), and a GitHub release tags a commit on the remote (so HEAD
 must be on an origin branch: with an unpushed HEAD, `gh release create --target` tags
 the remote branch's old tip). The same git commands run as in bash, the fetch included.
+tag_free (2026-12-15) has no bash original: with clock labels nothing reserves a tag.
 
 Each check returns (passed, lines); a line is (on_stdout, text).
 """
@@ -92,6 +93,36 @@ class ReleaseRepo:
             ]
         first = contained[0].replace(" ", "")
         return True, [(True, f"OK: HEAD {sha[:9]} is on origin ({first})")]
+
+    @staticmethod
+    def tag_free(tag: str, directory: str = ".") -> tuple[bool, Lines]:
+        """No tag of exactly this name is on origin yet; unreadable origin fails.
+
+        The label is the UTC clock (2026-12-15), so nothing reserves it: two builds of
+        one toolkit and variant packaged in the same minute would name the same tag,
+        and `gh release create` on an existing tag attaches to whatever commit it
+        names. Fails closed: an origin that cannot be read is not shown to be free.
+        """
+        git = GitRepo(Path(directory))
+        fail = "ERROR: gpu_tuned_require_tag_free: "
+        listed = git.raw("ls-remote", "--tags", "origin", f"refs/tags/{tag}")
+        if listed.returncode != 0:
+            return False, [
+                (
+                    False,
+                    f"{fail}cannot read origin's tags, so {tag} is not shown to be "
+                    "free. Check the network.",
+                )
+            ]
+        if ReleaseRepo._text(listed.stdout):
+            return False, [
+                (
+                    False,
+                    f"{fail}tag {tag} is already on origin; package again for a new "
+                    "label (it is the UTC minute) rather than reuse it.",
+                )
+            ]
+        return True, [(True, f"OK: tag {tag} is not on origin yet")]
 
     @staticmethod
     def _short_head(git: GitRepo) -> str:

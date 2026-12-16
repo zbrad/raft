@@ -13,7 +13,6 @@ from subprocess import CompletedProcess, run
 from typing import Optional, TypeVar
 
 from tuned_common.cli_options import CliOption, CliOptions
-from tuned_common.commit_info import CommitInfo
 from tuned_common.git_fields import GitFields
 
 logger = logging.getLogger(__name__)
@@ -99,13 +98,6 @@ class GitRepo:
             **options,
         )
         return None if text is None else GitFields.parse(record_type, text)
-
-    def head_date(self) -> Optional[str]:
-        """The UTC committer date of HEAD as YYYYMMDD (not the wall clock), or None."""
-        commit = self.log_record(
-            "HEAD", CommitInfo, env={"TZ": "UTC"}, date="format-local:%Y%m%d"
-        )
-        return None if commit is None else commit.committer_date
 
     def tag_names(self, remote: str = "origin") -> Optional[set[str]]:
         """Every tag name in <remote> and locally, or None when the remote cannot be read.

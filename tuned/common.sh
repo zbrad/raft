@@ -419,6 +419,113 @@ gpu_tuned_verify_build_info() {
     _gpu_tuned_py verify-build-info "${1:-}" "${2:-}" "${3:-}" "${4:-}"
 }
 
+# gpu_tuned_protect_torch_pin <venv-dir> [<exact-torch-version>] — guards a
+# venv's tuned (non-PyPI) torch install against being silently swapped out
+# by a companion package's exact torch pin (e.g. `pip install torchvision`
+# hard-pins torch==2.13.0 and, without this, pip's resolver just
+# uninstalls whatever tuned build is there and installs that instead --
+# no warning). <exact-torch-version> is read directly from the venv
+# itself (`<venv-dir>/bin/python -c 'import torch; print(torch.__version__)'`)
+# when omitted; pass it explicitly only to override.
+#
+# Deriving the version from the venv, rather than requiring the caller to
+# type or copy it in, is deliberate: a hand-typed/copy-pasted version
+# string from a DIFFERENT repo or session is exactly how zbrad/ComfyUI's
+# constraints-gb10.txt ended up pinning a torch build
+# (2.15.0+gb10.cu133.tuning.v29) that was never actually installed there
+# -- the real install stayed at
+# 2.14.0.dev20260707+gitc36325c5ba.gb10.cu133, so the guard was silently
+# protecting the wrong version (confirmed 2026-09-22; see that repo's
+# tuned_torch_venv_pip_constraint.md).
+#
+# The GPU codename (variant) is likewise extracted from the version
+# string itself -- the first "<variant>.cu<digits>" match (e.g. "gb10" in
+# "0.7.0+gb10.cu134.tuning.35", or in the legacy dev form
+# "2.14.0.dev20260707+gitc36325c5ba.gb10.cu133") -- and used to name the
+# constraints file (constraints-<variant>.txt) instead of the old
+# hardcoded "constraints-gb10.txt", which was wrong for any rtx40/rtx50
+# venv this ran against. Fails loudly, rather than defaulting to "gb10",
+# if no variant marker is found.
+#
+# Writes <venv-dir>/../constraints-<variant>.txt (one line: the pinned
+# torch version) and <venv-dir>/pip.conf (constraint= pointing at it) --
+# pip reads {sys.prefix}/pip.conf automatically for any venv-prefixed
+# `pip`/`python -m pip` invocation, no activation needed. Idempotent:
+# safe to call again after rebuilding/reinstalling the tuned torch wheel.
+#
+# Effect once wired in: a future `pip install torchvision` (or anything
+# else that hard-pins torch) fails loudly with a ResolutionImpossible
+# conflict instead of silently downgrading torch. When that happens and
+# the package is actually needed: `pip install --no-deps <package>`, then
+# manually verify it still works against the tuned torch (a real call on
+# a CUDA tensor, not just import -- see zbrad/ComfyUI project memory
+# for the torchvision/torchaudio compatibility checks done this way).
+gpu_tuned_protect_torch_pin() {
+    local venv_dir="$1" torch_version="${2:-}"
+    if [[ -z "${venv_dir}" ]]; then
+        echo "ERROR: gpu_tuned_protect_torch_pin: usage: gpu_tuned_protect_torch_pin <venv-dir> [<exact-torch-version>]" >&2
+        return 1
+    fi
+    if [[ ! -d "${venv_dir}" ]]; then
+        echo "ERROR: gpu_tuned_protect_torch_pin: no such venv dir: ${venv_dir}" >&2
+        return 1
+    fi
+    if [[ -z "${torch_version}" ]]; then
+        local py="${venv_dir}/bin/python"
+        if [[ ! -x "${py}" ]]; then
+            echo "ERROR: gpu_tuned_protect_torch_pin: no python at ${py}" >&2
+            return 1
+        fi
+        torch_version="$("${py}" -c 'import torch; print(torch.__version__)' 2>/dev/null)" || true
+        if [[ -z "${torch_version}" ]]; then
+            echo "ERROR: gpu_tuned_protect_torch_pin: '${py} -c \"import torch\"' produced no version -- is torch installed in ${venv_dir}?" >&2
+            return 1
+        fi
+    fi
+
+    # A wheel label spells a hyphenated variant with dots (gpu_tuned_variant_label),
+    # and a dotted label cannot be split back on its own: "+g9710.rtx50.win.cu134"
+    # reads exactly like an scm prefix in front of a one-segment variant. So when the
+    # build's own variant is known, trust it; otherwise take the last segment, which
+    # is right for every single-segment variant and is what this always did.
+    local variant
+    if [[ -n "${GPU_TUNED_VARIANT:-}" ]] && gpu_tuned_valid_variant "${GPU_TUNED_VARIANT}" \
+        && [[ "${torch_version}" == *"$(gpu_tuned_variant_label "${GPU_TUNED_VARIANT}").cu"* ]]; then
+        variant="${GPU_TUNED_VARIANT}"
+    else
+        variant="$(grep -oE '[a-z][a-z0-9]*\.cu[0-9]+' <<< "${torch_version}" | head -1 | sed -E 's/\.cu[0-9]+$//')" || true
+    fi
+    if [[ -z "${variant}" ]]; then
+        echo "ERROR: gpu_tuned_protect_torch_pin: no '<variant>.cu<digits>' marker found in '${torch_version}' -- not a tuned build?" >&2
+        return 1
+    fi
+
+    local repo_dir constraints_file
+    repo_dir="$(cd "${venv_dir}/.." && pwd)"
+    constraints_file="${repo_dir}/constraints-${variant}.txt"
+
+    cat > "${constraints_file}" <<EOF
+# Pins the ${variant}-tuned torch build so any future \`pip install\` in
+# this venv is forced to keep it -- without this, pip's resolver treats
+# an exact torch pin from a dependency (e.g. torchvision/torchaudio
+# hard-pinning a specific torch version) as authoritative and silently
+# uninstalls the tuned build in favor of a generic PyPI one. Wired in via
+# <venv>/pip.conf's [install] constraint=. Generated by
+# gpu_tuned_protect_torch_pin (zbrad/tuned-common), which reads this
+# version directly from the venv's own \`torch.__version__\` -- rerun it
+# whenever the tuned torch wheel is rebuilt/reinstalled to refresh this
+# pin, rather than hand-editing the version string below.
+torch==${torch_version}
+EOF
+
+    cat > "${venv_dir}/pip.conf" <<EOF
+[install]
+constraint = ${constraints_file}
+EOF
+
+    echo "OK: pinned torch==${torch_version} for ${venv_dir} (constraint: ${constraints_file})"
+}
+
 # gpu_tuned_short_ver <version-string> — reduces a "x.y.z..." version (any
 # number of trailing dot-separated components -- patch, build metadata,
 # etc.) to "x.y", stripping leading zeros from x/y (e.g. "26.10.00" ->
@@ -1305,25 +1412,26 @@ gpu_tuned_label_text() {
     fi
 }
 
-# gpu_tuned_allocate_date_label [dir] [remote] -- prints the label for a build of HEAD:
-# "<YYYYMMDD>" for the first build of that UTC date, "<YYYYMMDD>.<n>" after. The date is
-# HEAD's committer date in UTC (TZ=UTC, git's format-local: never the commit's own timezone or the wall
-# clock); the sequence is the lowest unused one among the tags in <remote>.
-# GPU_TUNED_LABEL_SEQ=<n> skips the lookup and uses n (a canonical integer): for dev builds
-# that will never be published (seq 0, no network) and for an offline override. Fails loudly,
-# never guesses, if the remote cannot be read and no override is given.
+# gpu_tuned_allocate_date_label [dir] [remote] -- prints the label for a build: the UTC clock now as one
+# 12-digit <YYYYMMDDhhmm> (24-hour clock), e.g. 202612152045. The label says when the binaries were built or
+# packaged (user decision 2026-12-15); it reads neither HEAD's date nor any tags, so it needs no network, and
+# [dir] and [remote] are accepted and not used. Allocate once per chain and record it: two calls a minute apart
+# give two labels. GPU_TUNED_LABEL=<YYYYMMDDhhmm> gives the label instead (a relabel passing one label through a
+# rebuild); the older <YYYYMMDD>[.<seq>] form is only read, never written. GPU_TUNED_LABEL_SEQ is retired and
+# fails loudly if set.
 # Python since 2026-12-11: tuned_common.shell_commands (allocate-date-label); the text above is its specification.
 gpu_tuned_allocate_date_label() {
-    # Passed on the call so an unexported GPU_TUNED_LABEL_SEQ still counts, as it did in bash.
-    GPU_TUNED_LABEL_SEQ="${GPU_TUNED_LABEL_SEQ:-}" _gpu_tuned_py allocate-date-label "${1:-.}" "${2:-origin}"
+    # Passed on the call so unexported overrides still count, as they did in bash.
+    GPU_TUNED_LABEL="${GPU_TUNED_LABEL:-}" GPU_TUNED_LABEL_SEQ="${GPU_TUNED_LABEL_SEQ:-}" \
+        _gpu_tuned_py allocate-date-label "${1:-.}" "${2:-origin}"
 }
 
 # gpu_tuned_build_local_version <variant> [dir] [remote] -- the complete tuned local-version
-# suffix for a build of HEAD: <variant>.cu<cuda>.<YYYYMMDD>[.<seq>], e.g. gb10.cu134.20261011.
+# suffix for a build: <variant>.cu<cuda>.<YYYYMMDDhhmm>, e.g. gb10.cu134.202612152045.
 # The one place a wheel script gets its label: <cuda> from the nvcc that will compile
-# (gpu_tuned_nvcc_compact, needs CUDA_HOME), date and sequence from gpu_tuned_allocate_date_label
-# (which reads <remote>'s tags; GPU_TUNED_LABEL_SEQ=<n> skips that, e.g. =0 for a dev build that
-# is never published), assembled by gpu_tuned_local_version_dated. Fails loudly at any step.
+# (gpu_tuned_nvcc_compact, needs CUDA_HOME), the UTC stamp from gpu_tuned_allocate_date_label
+# (GPU_TUNED_LABEL=<stamp> gives it), assembled by gpu_tuned_local_version_dated. [dir] and
+# [remote] are passed on and not used. Fails loudly at any step.
 gpu_tuned_build_local_version() {
     local variant="${1:-}" dir="${2:-.}" remote="${3:-origin}" cuda label
     cuda="$(gpu_tuned_nvcc_compact)" || return 1

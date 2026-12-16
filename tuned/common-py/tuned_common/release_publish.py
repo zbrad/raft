@@ -7,8 +7,9 @@ Port of gpu_tuned_publish_release and gpu_tuned_publish_ready from tuned-common.
   function before it: the format is the same), refuses unless HEAD, the notes and every
   asset are exactly what the gates saw, publishes, then renames the marker
   <marker>.published so the same gates cannot publish twice;
-- publish_release refuses a dirty tree, an unpushed HEAD, an undated tag, a wheel
-  without the date label and an empty asset list, before anything reaches gh.
+- publish_release refuses a dirty tree, an unpushed HEAD, an undated tag, a tag
+  already on origin (2026-12-15), a wheel without the date label and an empty asset
+  list, before anything reaches gh.
 
 gh runs through GhCli.attached: its progress, errors and exit code reach the caller as
 they did from bash, and the argv is the one bash built. Lines are (on_stdout, text),
@@ -68,6 +69,10 @@ class ReleasePublish:
         if message:
             self.say(False, message)
         if not ok:
+            return False
+        passed, lines = ReleaseRepo.tag_free(tag)
+        self._say_all(lines)
+        if not passed:
             return False
         for spec in assets:
             path = spec.split("#", 1)[0]

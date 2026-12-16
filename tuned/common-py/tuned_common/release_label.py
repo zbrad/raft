@@ -2,8 +2,8 @@
 
 Port of tuned-common.sh: gpu_tuned_date_label, gpu_tuned_next_seq, gpu_tuned_native_tag,
 gpu_tuned_taken_date_labels (as taken_labels) and gpu_tuned_allocate_date_label. The
-values are typed: a label is a DateLabel, a variant and toolkit a BuildTarget;
-HEAD's UTC date and the tag listing are GitRepo's.
+values are typed: a label is a DateLabel, a variant and toolkit a BuildTarget; the
+tag listing is GitRepo's. The allocator is the UTC clock (2026-12-15).
 The bash comments there are the specification; tests/test_py_parity.py compares the two.
 """
 
@@ -11,6 +11,7 @@ import logging
 import os
 import re
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Optional
 
 from tuned_common.build_target import BuildTarget
@@ -109,35 +110,43 @@ class ReleaseLabel:
         return {label for label in map(cls.date_label, names) if label is not None}
 
     @classmethod
-    def allocate(cls, repo: GitRepo, remote: str = "origin") -> DateLabel:
-        """The label for a build of HEAD: its UTC date plus the lowest unused sequence.
+    def allocate(
+        cls,
+        repo: GitRepo,
+        remote: str = "origin",
+        now: Optional[datetime] = None,
+    ) -> DateLabel:
+        """The label for a build: the UTC clock now, as one <YYYYMMDDhhmm> stamp.
 
-        GPU_TUNED_LABEL_SEQ=<n> skips the remote lookup (offline or never-published builds).
+        The label says when the binaries were built or packaged (user decision
+        2026-12-15), so it reads neither HEAD's date nor any tags: <repo> and <remote>
+        are kept for the callers' signature and not used. GPU_TUNED_LABEL=<stamp>
+        gives the label instead (a relabel passing one label through a rebuild).
+        <now> is for tests.
 
         Raises:
-            ValueError: bad override, unreadable HEAD date or remote (a silent fallback
-                to local tags could hand out a published sequence).
+            ValueError: GPU_TUNED_LABEL is not a valid stamp, or the retired
+                GPU_TUNED_LABEL_SEQ is set (a silent ignore would hand out a label
+                the caller did not ask for).
         """
-        day = repo.head_date() or ""
-        if not DateLabel.valid_date(day):
+        del repo, remote
+        if os.environ.get("GPU_TUNED_LABEL_SEQ", ""):
             raise ValueError(
-                f"cannot read a valid HEAD commit date in {repo.path} (got {day!r})"
+                "GPU_TUNED_LABEL_SEQ is retired (2026-12-15): the label is the UTC "
+                "clock <YYYYMMDDhhmm>, with no sequence. Unset it, or give the whole "
+                "label with GPU_TUNED_LABEL=<YYYYMMDDhhmm>"
             )
-        override = os.environ.get("GPU_TUNED_LABEL_SEQ", "")
+        override = os.environ.get("GPU_TUNED_LABEL", "")
         if override:
-            if _SEQ_RE.match(override) is None:
+            if not DateLabel.valid_stamp(override):
                 raise ValueError(
-                    f"GPU_TUNED_LABEL_SEQ={override!r} must be a canonical integer"
+                    f"GPU_TUNED_LABEL={override!r} must be a <YYYYMMDDhhmm> stamp "
+                    f"(UTC, 24-hour clock); the older <YYYYMMDD>.<seq> form is only "
+                    f"read, never written"
                 )
-            seq = int(override)
+            label = DateLabel.from_stamp(override)
         else:
-            names = repo.tag_names(remote)
-            if names is None:
-                raise ValueError(
-                    f"cannot read tags from remote {remote!r} in {repo.path}; check the "
-                    f"network, or choose the sequence with GPU_TUNED_LABEL_SEQ=<n>"
-                )
-            seq = cls.next_seq(day, cls.taken_labels(names))
-        label = DateLabel(day, seq)
+            clock = now if now is not None else datetime.now(UTC)
+            label = DateLabel.from_stamp(clock.astimezone(UTC).strftime("%Y%m%d%H%M"))
         logger.info("allocated release label %s", label)
         return label

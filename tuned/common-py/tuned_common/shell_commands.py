@@ -554,15 +554,14 @@ class ShellCommands:
         names = GitRepo(Path(directory)).tag_names(remote)
         if names is None:
             raise _Refused(
-                f"cannot read tags from remote '{remote}' in {directory}, so an unused "
-                f"sequence cannot be chosen. Check the network, or choose it yourself "
-                f"with GPU_TUNED_LABEL_SEQ=<n>"
+                f"cannot read tags from remote '{remote}' in {directory}. Check the "
+                f"network"
             )
         for text in sorted(str(label) for label in ReleaseLabel.taken_labels(names)):
             self._print(text)
 
     def allocate_date_label(self, args: list[str]) -> None:
-        """The label for a build of HEAD in <dir>: its date, lowest unused sequence."""
+        """The label for a build: the UTC clock now, <YYYYMMDDhhmm> (2026-12-15)."""
         directory, remote = self._dir_remote(args)
         try:
             label = ReleaseLabel.allocate(GitRepo(Path(directory)), remote)
