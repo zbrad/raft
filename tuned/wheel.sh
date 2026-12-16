@@ -28,8 +28,8 @@ INSTALL_DIR="${BUILD_DIR}/install"
 VERSION="$(cat "${PROJECT_ROOT}/VERSION")"
 DIST_DIR="$(gpu_tuned_out_dir dist "${PROJECT_ROOT}" "${CUDA_TAG}" "${GPU_TUNED_VARIANT}")"
 WHEEL_SRC="${BUILD_DIR}/wheel-src"
-# The wheel label (docs/ARCHITECTURE.md E1/E4, docs/VERSIONING.md): <variant>.cu<cuda>.<YYYYMMDD>[.<seq>], allocated once here and
-# recorded in wheel-version.txt for the release step. GPU_TUNED_LABEL_SEQ=0 skips the tag lookup for a build that is never published.
+# The wheel label (docs/ARCHITECTURE.md E1/E4, docs/VERSIONING.md): <variant>.cu<cuda>.<YYYYMMDDhhmm> (the UTC clock), allocated once here and
+# recorded in wheel-version.txt for the release step. GPU_TUNED_LABEL=<YYYYMMDDhhmm> gives it instead.
 LOCAL_VERSION="$(gpu_tuned_build_local_version "${GPU_TUNED_VARIANT}" "${PROJECT_ROOT}")" || exit 1
 WHEEL_VERSION="${VERSION}+${LOCAL_VERSION}"
 # RMM is fetched as a C++ build dependency of raft via rapids-cmake's CPM

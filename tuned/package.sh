@@ -30,8 +30,8 @@ VERSION="$(tr -d '\r' < "${PROJECT_ROOT}/VERSION")"
 # though cuvs's own PKG_NAME/tag uses its full VERSION unshortened.
 SHORT_VER="$(gpu_tuned_short_ver "${VERSION}")" || exit 1
 # Release identity: the upstream release this build follows plus the UTC date label (docs/ARCHITECTURE.md
-# E2-E4): v<upstream>-<YYYYMMDD>.<seq>-<variant>-<cuda>, never a sha. The label is HEAD's UTC commit date plus the lowest unused sequence for that date among the
-# repo's tags (gpu_tuned_allocate_date_label; GPU_TUNED_LABEL_SEQ=<n> chooses it offline). It is
+# E2-E4): v<upstream>-<YYYYMMDDhhmm>-<variant>-<cuda>, never a sha. The label is the UTC clock now
+# (gpu_tuned_allocate_date_label; GPU_TUNED_LABEL=<YYYYMMDDhhmm> gives it; older releases carry <YYYYMMDD>.<seq>). It is
 # allocated once, here, and recorded in package-info.txt: release.sh reads it from there and never
 # recomputes it. The upstream version (VERSION, SHORT_VER) is information for the title and notes.
 # Releases published before 2026-10-15 are v<short_ver>-<variant>-<cuda_tag>-g<sha>, and 2026-10-15

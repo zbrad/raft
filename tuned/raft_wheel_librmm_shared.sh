@@ -67,7 +67,7 @@ RMM_VERSION="$(tr -d '\r' < "${RMM_SRC}/VERSION")"
 RMM_SHORT_VER="$(gpu_tuned_short_ver "${RMM_VERSION}")" || exit 1
 
 # The wheel label (docs/ARCHITECTURE.md E1/E4): allocated once, here, and recorded for the release step.
-# GPU_TUNED_LABEL_SEQ=0 skips the tag lookup for a build that is never published.
+# It is the UTC clock now, <YYYYMMDDhhmm>; GPU_TUNED_LABEL=<YYYYMMDDhhmm> gives it instead.
 LOCAL_VERSION="$(gpu_tuned_build_local_version shared "${PROJECT_ROOT}")" || exit 1
 WHEEL_VERSION="${RMM_VERSION}+${LOCAL_VERSION}"
 
